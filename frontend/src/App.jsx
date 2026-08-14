@@ -94,7 +94,7 @@ function formatDate(val) {
   return `${dd}/${mm}/${yy}`;
 }
 
-const COLUMNS = [
+const INSURANCE_COLUMNS = [
   "Party Name",
   "Insurance Company",
   "Policy No.",
@@ -105,6 +105,14 @@ const COLUMNS = [
   "Date Start",
   "End Date",
   "NCB (applied this yr)",
+  "Source File",
+];
+
+const FITNESS_COLUMNS = [
+  "Vehicle No",
+  "Date",
+  "Start Date",
+  "Expiry Date",
   "Source File",
 ];
 
@@ -147,6 +155,14 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(null);
   const [dragging, setDragging] = useState(false);
+  const [docType, setDocType] = useState(
+    () => localStorage.getItem("docType") || "Insurance"
+  );
+  useEffect(() => {
+    localStorage.setItem("docType", docType);
+  }, [docType]);
+  const currentColumns = docType === "Vehicle Fitness" ? FITNESS_COLUMNS : INSURANCE_COLUMNS;
+
   const [theme, setTheme] = useState(
     () => localStorage.getItem("theme") || "system"
   );
@@ -548,7 +564,7 @@ export default function App() {
 
   const copyAllData = async () => {
     if (!rows.length) return flash("No results to copy.", "error");
-    const copyCols = COLUMNS.filter((c) => c !== "Source File");
+    const copyCols = currentColumns.filter((c) => c !== "Source File");
     const csv =
       rows.map((row) => copyCols.map((c) => csvField(row[c])).join(",")).join("\n") + "\n";
     try {
@@ -631,7 +647,7 @@ export default function App() {
     if (!row?._doc_id) return;
     const pages = [...new Set(Object.values(row._locations || {}).map((l) => l.page))].sort((a, b) => a - b);
     const edits = {};
-    COLUMNS.forEach((c) => { edits[c] = c === "Policy No." ? formatPolicyNo(row[c]) : row[c] ?? ""; });
+    currentColumns.forEach((c) => { edits[c] = c === "Policy No." ? formatPolicyNo(row[c]) : row[c] ?? ""; });
     docModalPageRefs.current = {};
     setDocModal({ rowIdx, pages, edits, zoom, selectedField: null });
   };
@@ -749,7 +765,6 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <img src="/app-icon.png" className="logo-img" alt="App icon" />
           <div>
             <h1>Insurance Policy Extractor</h1>
             <p className="sub">Offline PDF → Excel. Nothing leaves your machine.</p>
@@ -794,6 +809,15 @@ export default function App() {
         <div className="section-head">
           <h2>1 · Add policy PDFs</h2>
           <div className="engine-bar">
+            <select
+              value={docType}
+              onChange={(e) => setDocType(e.target.value)}
+              className="model-select-btn"
+              style={{ marginRight: "12px", background: "var(--bg)", color: "var(--fg)" }}
+            >
+              <option value="Insurance">Type: Insurance</option>
+              <option value="Vehicle Fitness">Type: Vehicle Fitness</option>
+            </select>
             <span className="engine-label">Engine: Gemini (Google AI)</span>
             <div className="ollama-config" style={{ marginLeft: "12px" }}>
               {geminiStatus === "checking" && <span className="muted">Checking…</span>}
@@ -941,7 +965,7 @@ export default function App() {
               <thead>
                 <tr>
                   <th className="rownum">#</th>
-                  {COLUMNS.map((c) => (
+                  {currentColumns.map((c) => (
                     <th key={c} title={COLUMN_HELP[c]}>{c}</th>
                   ))}
                   <th></th>
@@ -951,7 +975,7 @@ export default function App() {
                 {rows.map((row, i) => (
                   <tr key={i}>
                     <td className="rownum">{i + 1}</td>
-                    {COLUMNS.map((c) => {
+                    {currentColumns.map((c) => {
                       const raw = row[c] ?? "";
                       const hasLoc = !!(row._doc_id && row._locations?.[c]);
                       const verifyBadge = hasLoc ? (
@@ -1124,7 +1148,7 @@ export default function App() {
                 </div>
               </div>
               <div className="doc-modal-fields">
-                {COLUMNS.filter((c) => c !== "Source File").map((c) => (
+                {currentColumns.filter((c) => c !== "Source File").map((c) => (
                   <label
                     key={c}
                     className={"doc-modal-field" + (docModal.selectedField === c ? " selected" : "")}

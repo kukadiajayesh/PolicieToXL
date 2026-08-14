@@ -92,15 +92,20 @@ ASSETS_DIR = os.path.join(BASE_DIR, "assets")
 
 # Column order shown in the UI / written to Excel.
 COLUMNS = [
+    "Document Type",
     "Party Name",
     "Insurance Company",
     "Policy No.",
     "Reg Number",
+    "Vehicle No",
     "Type of Insurance",
     "Premium (Without GST)",
     "Premium",
     "Date Start",
     "End Date",
+    "Date",
+    "Start Date",
+    "Expiry Date",
     "NCB (applied this yr)",
     "Source File",
 ]

@@ -62,21 +62,26 @@ _GEMINI_MAX_PDF_BYTES = 20 * 1024 * 1024
 _GEMINI_VISION_MAX_PAGES = 2
 
 _EXTRACT_PROMPT = """\
-You are an insurance document parser. Extract the following fields from the \
-policy document text below and return ONLY a valid JSON object — no markdown, \
-no explanation, just the JSON.
+You are a document parser. Determine if this document is an 'Insurance' policy \
+or a 'Vehicle Fitness' test. Extract the following fields based on the type. \
+Return ONLY a valid JSON object — no markdown, no explanation, just the JSON.
 
-Required keys (use "" if not found):
-  "Party Name"          – full name of the insured person or entity
-  "Insurance Company"   – full legal name of the insurer
-  "Policy No."          – policy number / ID
-  "Reg Number"          – vehicle registration number exactly as printed in the document
-  "Type of Insurance"   – policy type (e.g. Comprehensive, Third Party, etc.)
-  "Premium (Without GST)" – net/base premium before GST, digits only (no ₹ or commas)
-  "Premium"             – total premium including GST, digits only (no ₹ or commas)
-  "Date Start"          – policy start date in DD/MM/YYYY
-  "End Date"            – policy end date in DD/MM/YYYY
-  "NCB (applied this yr)" – no-claim bonus % applied this year (e.g. "25%")
+Required keys (use "" if not found or not applicable to the document type):
+  "Document Type"       – either "Insurance" or "Vehicle Fitness"
+  "Party Name"          – (Insurance) full name of the insured person or entity
+  "Insurance Company"   – (Insurance) full legal name of the insurer
+  "Policy No."          – (Insurance) policy number / ID
+  "Reg Number"          – (Insurance) vehicle registration number exactly as printed
+  "Type of Insurance"   – (Insurance) policy type (e.g. Comprehensive, Third Party, etc.)
+  "Premium (Without GST)" – (Insurance) net/base premium before GST, digits only
+  "Premium"             – (Insurance) total premium including GST, digits only
+  "Date Start"          – (Insurance) policy start date in DD/MM/YYYY
+  "End Date"            – (Insurance) policy end date in DD/MM/YYYY
+  "NCB (applied this yr)" – (Insurance) no-claim bonus % applied this year (e.g. "25%")
+  "Vehicle No"          – (Fitness) vehicle registration number
+  "Date"                – (Fitness) fitness test/certificate issue date in DD/MM/YYYY
+  "Start Date"          – (Fitness) fitness validity start date in DD/MM/YYYY
+  "Expiry Date"         – (Fitness) fitness validity expiry date in DD/MM/YYYY
 
 Copy values exactly as they appear in the text. If a field is not present, use "" — \
 never guess or invent a value.
@@ -86,21 +91,26 @@ Document text:
 """
 
 _VISION_PROMPT = """\
-You are an insurance document parser. Look at this insurance policy document \
-image and extract the following fields. Return ONLY a valid JSON object — no \
-markdown, no explanation, just the JSON.
+You are a document parser. Look at this document image and determine if it is an \
+'Insurance' policy or a 'Vehicle Fitness' test. Extract the following fields based \
+on the type. Return ONLY a valid JSON object — no markdown, no explanation, just the JSON.
 
-Required keys (use "" if not found):
-  "Party Name"          – full name of the insured person or entity
-  "Insurance Company"   – full legal name of the insurer
-  "Policy No."          – policy number / ID
-  "Reg Number"          – vehicle registration number
-  "Type of Insurance"   – policy type as printed on the document
-  "Premium (Without GST)" – net/base premium before GST, digits only (no currency symbol or commas)
-  "Premium"             – total premium including GST, digits only (no currency symbol or commas)
-  "Date Start"          – policy start date in DD/MM/YYYY
-  "End Date"            – policy end date in DD/MM/YYYY
-  "NCB (applied this yr)" – no-claim bonus percentage applied this year
+Required keys (use "" if not found or not applicable to the document type):
+  "Document Type"       – either "Insurance" or "Vehicle Fitness"
+  "Party Name"          – (Insurance) full name of the insured person or entity
+  "Insurance Company"   – (Insurance) full legal name of the insurer
+  "Policy No."          – (Insurance) policy number / ID
+  "Reg Number"          – (Insurance) vehicle registration number
+  "Type of Insurance"   – (Insurance) policy type as printed on the document
+  "Premium (Without GST)" – (Insurance) net/base premium before GST, digits only
+  "Premium"             – (Insurance) total premium including GST, digits only
+  "Date Start"          – (Insurance) policy start date in DD/MM/YYYY
+  "End Date"            – (Insurance) policy end date in DD/MM/YYYY
+  "NCB (applied this yr)" – (Insurance) no-claim bonus percentage applied this year
+  "Vehicle No"          – (Fitness) vehicle registration number
+  "Date"                – (Fitness) fitness test/certificate issue date in DD/MM/YYYY
+  "Start Date"          – (Fitness) fitness validity start date in DD/MM/YYYY
+  "Expiry Date"         – (Fitness) fitness validity expiry date in DD/MM/YYYY
 
 Copy values exactly as printed in the image. If you cannot clearly read a \
 field, use "" — never guess or invent a value.
@@ -115,15 +125,20 @@ def _is_text_poor(text: str) -> bool:
 # Canonical field order for an extracted policy row (excludes the Source File,
 # which the caller fills in). Shared by the regex and LLM extraction paths.
 _LLM_FIELDS = (
+    "Document Type",
     "Party Name",
     "Insurance Company",
     "Policy No.",
     "Reg Number",
+    "Vehicle No",
     "Type of Insurance",
     "Premium (Without GST)",
     "Premium",
     "Date Start",
     "End Date",
+    "Date",
+    "Start Date",
+    "Expiry Date",
     "NCB (applied this yr)",
 )
 
