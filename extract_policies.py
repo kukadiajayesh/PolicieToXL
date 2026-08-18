@@ -23,10 +23,19 @@ import glob
 import json
 import base64
 import logging
+import threading
 import pdfplumber
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+# pdfium (via pypdfium2) is NOT thread-safe and pypdfium2 adds no locking of its
+# own, so two threads opening/rendering/closing documents at the same time can
+# corrupt its shared refcounted state and segfault the process (typically in
+# CPDF_Color::~CPDF_Color during page teardown). Every pypdfium2 call in this
+# app — vision rendering here, preview rendering in app.py — must hold this one
+# lock for the whole open→render→close sequence. Import it; don't re-create it.
+PDFIUM_LOCK = threading.RLock()
 
 try:
     import requests as _requests
@@ -196,37 +205,40 @@ def pdf_pages_to_b64(pdf_path: str, max_pages: int | None = None) -> list[str]:
         )
     import io
 
-    try:
-        doc = pdfium.PdfDocument(pdf_path)
-    except Exception as exc:
-        raise RuntimeError(
-            f"Could not open {os.path.basename(pdf_path)} for rendering: {exc}"
-        ) from exc
-    try:
-        n_pages = len(doc) if max_pages is None else min(len(doc), max_pages)
-        images = []
-        for i in range(n_pages):
-            try:
-                page = doc[i]
-                if hasattr(page, "render_topil"):
-                    pil = page.render_topil(scale=2.0)
-                else:
-                    pil = page.render(scale=2.0).to_pil()  # 2× zoom ≈ 144 dpi
-            except Exception as exc:
-                # One corrupt page shouldn't sink the whole vision request.
-                logger.warning(
-                    "Skipping unrenderable page %d of %s: %s",
-                    i + 1, os.path.basename(pdf_path), exc,
-                )
-                continue
-            buf = io.BytesIO()
-            # JPEG encodes several times faster than PNG and keeps the base64
-            # payload (and the model's image-ingest time) much smaller; quality
-            # 90 keeps document text crisp.
-            pil.convert("RGB").save(buf, format="JPEG", quality=90)
-            images.append(base64.b64encode(buf.getvalue()).decode())
-    finally:
-        doc.close()
+    # Serialized against every other pypdfium2 user in the process: this runs on
+    # extraction worker threads while the UI may be rendering previews.
+    with PDFIUM_LOCK:
+        try:
+            doc = pdfium.PdfDocument(pdf_path)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Could not open {os.path.basename(pdf_path)} for rendering: {exc}"
+            ) from exc
+        try:
+            n_pages = len(doc) if max_pages is None else min(len(doc), max_pages)
+            images = []
+            for i in range(n_pages):
+                try:
+                    page = doc[i]
+                    if hasattr(page, "render_topil"):
+                        pil = page.render_topil(scale=2.0)
+                    else:
+                        pil = page.render(scale=2.0).to_pil()  # 2× zoom ≈ 144 dpi
+                except Exception as exc:
+                    # One corrupt page shouldn't sink the whole vision request.
+                    logger.warning(
+                        "Skipping unrenderable page %d of %s: %s",
+                        i + 1, os.path.basename(pdf_path), exc,
+                    )
+                    continue
+                buf = io.BytesIO()
+                # JPEG encodes several times faster than PNG and keeps the base64
+                # payload (and the model's image-ingest time) much smaller; quality
+                # 90 keeps document text crisp.
+                pil.convert("RGB").save(buf, format="JPEG", quality=90)
+                images.append(base64.b64encode(buf.getvalue()).decode())
+        finally:
+            doc.close()
     return images
 
 

@@ -34,6 +34,7 @@ import threading
 import time
 import subprocess
 import collections
+import contextlib
 from functools import lru_cache
 
 logging.basicConfig(
@@ -82,6 +83,7 @@ from extract_policies import (
     _is_text_poor,
     _LLM_FIELDS,
     gemini_status,
+    PDFIUM_LOCK,
 )
 
 # When frozen by PyInstaller, bundled data lives under sys._MEIPASS. In a normal
@@ -117,6 +119,9 @@ COLUMNS = [
 _DOC_DIR = tempfile.mkdtemp(prefix="pdfxl_docs_")
 _DOC_REGISTRY: dict[str, str] = {}
 _DOC_LOCK = threading.Lock()
+# doc_id → number of renders currently reading it. A pinned doc is never evicted,
+# so a registration burst can't delete a PDF out from under an in-flight render.
+_DOC_INUSE: collections.Counter[str] = collections.Counter()
 # Cap the registry so a long-running session can't accumulate unbounded
 # uploaded-PDF copies; evicting the oldest just disables its hover preview.
 _MAX_DOCS = 500
@@ -141,7 +146,14 @@ def _register_doc(src_path: str, copy: bool) -> str:
     with _DOC_LOCK:
         _DOC_REGISTRY[doc_id] = path
         while len(_DOC_REGISTRY) > _MAX_DOCS:
-            old_id = next(iter(_DOC_REGISTRY))
+            # Evict oldest-first, but skip anything a render is holding: both the
+            # pin and this check happen under _DOC_LOCK, so a doc we pass over
+            # here cannot start being used before we unlink it.
+            old_id = next((d for d in _DOC_REGISTRY if d not in _DOC_INUSE), None)
+            if old_id is None:
+                # Everything is pinned (bounded by in-flight requests). Stay over
+                # cap for now; the next registration trims once renders finish.
+                break
             old_path = _DOC_REGISTRY.pop(old_id)
             if old_path.startswith(_DOC_DIR):
                 try:
@@ -149,6 +161,23 @@ def _register_doc(src_path: str, copy: bool) -> str:
                 except OSError:
                     pass
     return doc_id
+
+
+@contextlib.contextmanager
+def _doc_path(doc_id: str):
+    """Resolve doc_id → path, pinning it against eviction for the duration."""
+    with _DOC_LOCK:
+        path = _DOC_REGISTRY.get(doc_id)
+        if not path:
+            raise KeyError(doc_id)
+        _DOC_INUSE[doc_id] += 1
+    try:
+        yield path
+    finally:
+        with _DOC_LOCK:
+            _DOC_INUSE[doc_id] -= 1
+            if _DOC_INUSE[doc_id] <= 0:
+                del _DOC_INUSE[doc_id]
 
 
 def _clean_policy_no(row: dict) -> None:
@@ -231,19 +260,21 @@ def _gemini_key_info() -> dict:
 @lru_cache(maxsize=8)
 def _render_page(doc_id: str, page_no: int) -> Image.Image:
     """Render a full PDF page to a PIL image (cached; treat result as read-only)."""
-    with _DOC_LOCK:
-        path = _DOC_REGISTRY.get(doc_id)
-    if not path:
-        raise KeyError(doc_id)
-    pdf = pdfium.PdfDocument(path)
-    try:
-        page = pdf[page_no]
-        if hasattr(page, "render_topil"):
-            return page.render_topil(scale=_PREVIEW_SCALE).convert("RGB")
-        else:
-            return page.render(scale=_PREVIEW_SCALE).to_pil().convert("RGB")
-    finally:
-        pdf.close()
+    # PDFIUM_LOCK must cover the whole open→render→close sequence. lru_cache does
+    # NOT hold a lock while the wrapped body runs, so on a cache miss every
+    # in-flight request thread enters here at once — and the verify modal fires
+    # one /api/render-page per page simultaneously. pdfium is not thread-safe;
+    # unsynchronized access segfaults the process during page teardown.
+    with _doc_path(doc_id) as path, PDFIUM_LOCK:
+        pdf = pdfium.PdfDocument(path)
+        try:
+            page = pdf[page_no]
+            if hasattr(page, "render_topil"):
+                return page.render_topil(scale=_PREVIEW_SCALE).convert("RGB")
+            else:
+                return page.render(scale=_PREVIEW_SCALE).to_pil().convert("RGB")
+        finally:
+            pdf.close()
 
 
 def _clamp_box(x0, y0, x1, y1, w, h, inset=2):
@@ -405,6 +436,12 @@ def _extract_one(path, model=""):
     row = _do_extract(path, text, model)
     row["Source File"] = os.path.basename(path)
     return _augment_row(row, path, copy=False, pages_words=pages_words)
+
+
+@app.route("/api/app-info", methods=["GET"])
+def app_info():
+    """Runtime info for the frontend (e.g. whether to show the debug logs panel)."""
+    return jsonify({"dev": not hasattr(sys, "_MEIPASS")})
 
 
 @app.route("/api/gemini/status", methods=["GET"])

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-function ModelDropdown({ models, value, onChange }) {
+function ModelDropdown({ models, value, onChange, disabled }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const selected = models.find((m) => m.name === value) || null;
@@ -13,7 +13,12 @@ function ModelDropdown({ models, value, onChange }) {
 
   return (
     <div className="model-select-wrap" ref={ref}>
-      <button className="model-select-btn" onClick={() => setOpen((v) => !v)} type="button">
+      <button
+        className="model-select-btn"
+        onClick={() => !disabled && setOpen((v) => !v)}
+        type="button"
+        disabled={disabled}
+      >
         {selected ? (
           <>
 
@@ -131,6 +136,8 @@ const STATUS = {
 let _id = 0;
 const uid = () => ++_id;
 
+const HISTORY_LIMIT = 300;
+
 // Default model pick when none is selected yet: recommended one, else first.
 const pickDefaultModel = (models) =>
   models?.find((m) => m.recommended)?.name || models?.[0]?.name || "";
@@ -181,6 +188,23 @@ export default function App() {
   const [geminiSavingKey, setGeminiSavingKey] = useState(false);
   const [geminiKeyError, setGeminiKeyError] = useState("");
   const [logs, setLogs] = useState([]);
+  const [devMode, setDevMode] = useState(false);
+  const [taskHistory, setTaskHistory] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("pdfxl_task_history") || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  // Set once a saved task's results have been loaded into the table — locks
+  // the uploader until "Start New Task" explicitly clears it.
+  const [loadedTaskId, setLoadedTaskId] = useState(null);
+  // The task (batch of uploads) currently being built by live extraction.
+  // A ref, not state: extractOne reads/writes it from async callbacks where a
+  // stale state closure would silently drop results into the wrong task.
+  const currentTaskRef = useRef(null);
   const [preview, setPreview] = useState(null); // {url, x, y, col, loading}
   const [errorHover, setErrorHover] = useState(null); // { text, x, y }
   const [docModal, setDocModal] = useState(null); // {rowIdx, page, pages, edits}
@@ -192,6 +216,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("concurrency", String(concurrency));
   }, [concurrency]);
+
+  useEffect(() => {
+    localStorage.setItem("pdfxl_task_history", JSON.stringify(taskHistory));
+  }, [taskHistory]);
 
   useEffect(() => {
     localStorage.setItem("theme", theme);
@@ -214,6 +242,15 @@ export default function App() {
   // On mount: probe Gemini, so its engine button only appears
   // once we know a valid key is configured.
   useEffect(() => { checkGemini(); }, []);
+
+  // On mount: ask the backend whether this is a dev (source) run or a packaged
+  // production build. The debug logs panel only makes sense for the former.
+  useEffect(() => {
+    fetch("/api/app-info")
+      .then((res) => res.json())
+      .then((data) => setDevMode(!!data.dev))
+      .catch(() => {}); // stay hidden (production-safe default) on any failure
+  }, []);
 
   // fetch + JSON parse with useful failures: a network error keeps the classic
   // "could not reach" message, while a non-JSON body (e.g. the HTML 404/405 an
@@ -391,6 +428,10 @@ export default function App() {
       flash("Waiting for Gemini models to load — try again in a moment.", "error");
       return;
     }
+    if (loadedTaskId) {
+      flash("You're viewing a saved task — start a new task to upload more files.", "error");
+      return;
+    }
     const pdfs = Array.from(fileList).filter((f) =>
       f.name.toLowerCase().endsWith(".pdf")
     );
@@ -398,6 +439,22 @@ export default function App() {
       flash("No PDF files in that drop.", "error");
       return;
     }
+    // All files dropped before "Start New Task" belong to one task entry,
+    // logged as a single history record keyed by when the task began.
+    if (!currentTaskRef.current) {
+      const task = {
+        id: uid(),
+        timestamp: Date.now(),
+        docType,
+        rows: [],
+        doneCount: 0,
+        errorCount: 0,
+        errors: [],
+      };
+      currentTaskRef.current = task;
+      setTaskHistory((h) => [...h, task].slice(-HISTORY_LIMIT));
+    }
+    const taskId = currentTaskRef.current.id;
     setQueue((q) => [
       ...q,
       ...pdfs.map((f) => ({
@@ -405,9 +462,10 @@ export default function App() {
         name: f.name,
         file: f,
         status: "pending",
+        taskId,
       })),
     ]);
-  }, [geminiStatus]);
+  }, [geminiStatus, loadedTaskId, docType]);
 
   const onDrop = (e) => {
     e.preventDefault();
@@ -434,6 +492,7 @@ export default function App() {
 
     let lastErr = null;
     let workedModel = null;
+    let resultRow = null;
 
     for (let i = 0; i < modelsToTry.length; i++) {
       const model = modelsToTry[i];
@@ -475,6 +534,7 @@ export default function App() {
           )
         );
         workedModel = model;
+        resultRow = row;
         break; // Succeeded!
       } catch (err) {
         const lower = err.message.toLowerCase();
@@ -493,6 +553,30 @@ export default function App() {
     } else {
       setItemStatus(item.id, "error", lastErr?.message || "Failed");
     }
+
+    // Fold this file's outcome into its task's single history entry — kept
+    // in localStorage so the whole batch survives a reload, findable by the
+    // date/time the task began. Matched by the taskId captured when the file
+    // was queued, not by "the current task", so a result that lands after
+    // "Start New Task" was clicked still updates the task it actually
+    // belongs to instead of a wrong/nonexistent one.
+    setTaskHistory((h) =>
+      h.map((t) => {
+        if (t.id !== item.taskId) return t;
+        const cleanRow = resultRow
+          ? Object.fromEntries(Object.entries(resultRow).filter(([k]) => !k.startsWith("_")))
+          : null;
+        return {
+          ...t,
+          rows: cleanRow ? [...t.rows, cleanRow] : t.rows,
+          doneCount: t.doneCount + (workedModel ? 1 : 0),
+          errorCount: t.errorCount + (workedModel ? 0 : 1),
+          errors: workedModel
+            ? t.errors
+            : [...t.errors, { name: item.name, message: lastErr?.message || "Failed" }],
+        };
+      })
+    );
   };
 
   const runAll = async () => {
@@ -536,9 +620,29 @@ export default function App() {
     setQueue((q) => q.filter((it) => it.id !== id));
   };
 
-  const clearAll = () => {
+  // Clears the working queue/table, drops any loaded saved task, and resets
+  // the current task so the next upload starts a fresh history entry.
+  const startNewTask = () => {
     setQueue([]);
     setRows([]);
+    setLoadedTaskId(null);
+    currentTaskRef.current = null;
+  };
+
+  const restoreTaskToTable = (task) => {
+    const rows = task.rows || [];
+    setQueue([]);
+    setRows(rows.map((r, i) => ({ ...r, _qidx: i })));
+    setLoadedTaskId(task.id);
+    currentTaskRef.current = null;
+    if (task.docType) setDocType(task.docType);
+    setHistoryOpen(false);
+    const errorCount = task.errorCount ?? 0;
+    flash(
+      `Loaded ${rows.length} result${rows.length === 1 ? "" : "s"}` +
+        (errorCount ? ` (${errorCount} failed).` : "."),
+      "info"
+    );
   };
 
   const editCell = (rowIdx, col, value) => {
@@ -562,18 +666,27 @@ export default function App() {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
 
+  const rowsToCsv = (rowsToExport, cols) =>
+    rowsToExport.map((row) => cols.map((c) => csvField(row[c])).join(",")).join("\n") + "\n";
+
   const copyAllData = async () => {
     if (!rows.length) return flash("No results to copy.", "error");
     const copyCols = currentColumns.filter((c) => c !== "Source File");
-    const csv =
-      rows.map((row) => copyCols.map((c) => csvField(row[c])).join(",")).join("\n") + "\n";
     try {
-      await navigator.clipboard.writeText(csv);
+      await navigator.clipboard.writeText(rowsToCsv(rows, copyCols));
       flash(`Copied ${rows.length} rows to clipboard.`, "info");
     } catch {
       flash("Could not copy to clipboard.", "error");
     }
   };
+
+  const clearHistory = () => {
+    if (!window.confirm("Clear all task history? This cannot be undone.")) return;
+    setTaskHistory([]);
+    startNewTask();
+  };
+
+  const formatHistoryTime = (ts) => new Date(ts).toLocaleString();
 
   const copyError = async (text) => {
     try {
@@ -779,6 +892,10 @@ export default function App() {
             <span className="t-icon">{THEME_META[theme].icon}</span>
             {THEME_META[theme].label}
           </button>
+          <button className="theme-toggle" onClick={() => setHistoryOpen(true)} title="Task history">
+            <span className="t-icon">🕘</span>
+            History
+          </button>
           <button className="theme-toggle" onClick={openSettings} title="Settings">
             <span className="t-icon">⚙</span>
             Settings
@@ -814,6 +931,7 @@ export default function App() {
               onChange={(e) => setDocType(e.target.value)}
               className="model-select-btn"
               style={{ marginRight: "12px", background: "var(--bg)", color: "var(--fg)" }}
+              disabled={!!loadedTaskId}
             >
               <option value="Insurance">Type: Insurance</option>
               <option value="Vehicle Fitness">Type: Vehicle Fitness</option>
@@ -841,6 +959,7 @@ export default function App() {
                     models={geminiModels}
                     value={geminiModel}
                     onChange={setGeminiModel}
+                    disabled={!!loadedTaskId}
                   />
                   <span className="muted engine-cloud-note" title="The Gemini engine sends document contents to Google's API.">
                     ☁ sends PDFs to Google
@@ -852,15 +971,26 @@ export default function App() {
         </div>
 
         <div
-          className={"dropzone" + (dragging ? " active" : "") + (geminiStatus !== "ok" ? " locked" : "")}
-          onDragOver={(e) => { e.preventDefault(); if (geminiStatus === "ok") setDragging(true); }}
+          className={"dropzone" + (dragging ? " active" : "") + (geminiStatus !== "ok" || loadedTaskId ? " locked" : "")}
+          onDragOver={(e) => { e.preventDefault(); if (geminiStatus === "ok" && !loadedTaskId) setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
-          onClick={(e) => { if (!e.defaultPrevented && geminiStatus === "ok") fileInput.current?.click(); }}
+          onClick={(e) => { if (!e.defaultPrevented && geminiStatus === "ok" && !loadedTaskId) fileInput.current?.click(); }}
         >
           <div className="dz-icon">⬆</div>
           <div className="dz-text">
-            {geminiStatus === "ok" ? (
+            {loadedTaskId ? (
+              <>
+                <strong>Viewing a saved task</strong>
+                <div className="muted">Start a new task to upload more files.</div>
+                <button
+                  className="dz-folder-btn"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); startNewTask(); }}
+                >
+                  🆕 Start New Task
+                </button>
+              </>
+            ) : geminiStatus === "ok" ? (
               <>
                 <strong>Drag &amp; drop PDFs here</strong>
                 <div className="muted">or click to pick files</div>
@@ -884,14 +1014,14 @@ export default function App() {
           accept="application/pdf"
           multiple
           hidden
-          disabled={geminiStatus !== "ok"}
+          disabled={geminiStatus !== "ok" || !!loadedTaskId}
           onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }}
         />
         <input
           ref={folderInput}
           type="file"
           hidden
-          disabled={geminiStatus !== "ok"}
+          disabled={geminiStatus !== "ok" || !!loadedTaskId}
           onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }}
         />
 
@@ -939,7 +1069,7 @@ export default function App() {
                 </div>
               ))}
             </div>
-            <button className="btn ghost queue-clear" onClick={clearAll} disabled={busy || !queue.length}>
+            <button className="btn ghost queue-clear" onClick={startNewTask} disabled={busy || !queue.length}>
               Clear
             </button>
           </div>
@@ -951,6 +1081,9 @@ export default function App() {
         <div className="card-head">
           <h2>2 · Results {rows.length > 0 && <span className="count">({rows.length})</span>}</h2>
           <div className="row output-row">
+            <button className="btn ghost" onClick={startNewTask} disabled={busy || (!rows.length && !queue.length)}>
+              🆕 Start New Task
+            </button>
             <button className="btn primary" onClick={copyAllData} disabled={busy || !rows.length}>
               📋 Copy
             </button>
@@ -1035,16 +1168,18 @@ export default function App() {
         )}
       </section>
 
-      {/* Log panel — always shows the 10 most recent lines */}
-      <section className="card log-panel">
-        <div className="log-body">
-          {logs.length === 0
-            ? <span className="muted">No logs yet.</span>
-            : logs.slice(-10).map((line, i) => <div key={i} className="log-line">{line}</div>)
-          }
-          <div ref={logsEndRef} />
-        </div>
-      </section>
+      {/* Log panel — dev builds only; shows the 10 most recent lines */}
+      {devMode && (
+        <section className="card log-panel">
+          <div className="log-body">
+            {logs.length === 0
+              ? <span className="muted">No logs yet.</span>
+              : logs.slice(-10).map((line, i) => <div key={i} className="log-line">{line}</div>)
+            }
+            <div ref={logsEndRef} />
+          </div>
+        </section>
+      )}
 
       {preview && (
         <div className="pdf-preview-pop" style={{ left: preview.x, top: preview.y }}>
@@ -1276,6 +1411,52 @@ export default function App() {
               </div>
             </div>
 
+          </div>
+        </div>
+      )}
+
+      {historyOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setHistoryOpen(false); }}>
+          <div className="modal-card">
+            <div className="modal-head">
+              <h2>Task History {taskHistory.length > 0 && <span className="count">({taskHistory.length})</span>}</h2>
+              <button className="x" onClick={() => setHistoryOpen(false)} title="Close">×</button>
+            </div>
+
+            {taskHistory.length === 0 ? (
+              <div className="empty">No tasks yet — each batch of uploads will be logged here.</div>
+            ) : (
+              <>
+                <div className="history-list">
+                  {[...taskHistory].reverse().map((task) => {
+                    // Old (pre-batch) history entries stored one row per file under
+                    // `row`/`status` — read them the same way so a saved list from
+                    // before this change still renders instead of crashing.
+                    const rows = task.rows ?? (task.row ? [task.row] : []);
+                    const doneCount = task.doneCount ?? (task.status === "done" ? 1 : 0);
+                    const errorCount = task.errorCount ?? (task.status === "error" ? 1 : 0);
+                    return (
+                      <div
+                        key={task.id}
+                        className={"history-item" + (task.id === loadedTaskId ? " active" : "")}
+                        onClick={() => restoreTaskToTable({ ...task, rows, doneCount, errorCount })}
+                      >
+                        <span className="history-item-time">{formatHistoryTime(task.timestamp)}</span>
+                        <span className="history-item-type muted">{task.docType}</span>
+                        <span className="history-item-counts">
+                          {doneCount > 0 && <span className="badge done">{doneCount} done</span>}
+                          {errorCount > 0 && <span className="badge error">{errorCount} failed</span>}
+                          {doneCount === 0 && errorCount === 0 && <span className="badge pending">Empty</span>}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="settings-section-head" style={{ marginTop: 14 }}>
+                  <button className="btn ghost" onClick={clearHistory}>Clear history</button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

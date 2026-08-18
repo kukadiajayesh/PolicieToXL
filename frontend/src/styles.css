@@ -539,6 +539,11 @@ td .cell:focus { background: var(--cell-focus); }
   white-space: nowrap;
 }
 .model-select-btn:hover { background: var(--hover); }
+.model-select-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.model-select-btn:disabled:hover { background: var(--panel-2); }
 .model-kind { font-weight: 600; font-size: 12px; }
 .model-kind-icon { font-size: 12px; line-height: 1; flex-shrink: 0; }
 .model-rec { color: var(--brand); font-size: 12px; line-height: 1; flex-shrink: 0; }
@@ -686,6 +691,36 @@ tbody tr:hover td { background: var(--cell-focus); }
 .toast.error { border-color: rgba(255, 107, 107, 0.5); }
 .toast.info { border-color: rgba(47, 207, 143, 0.4); }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } }
+
+/* ── Task history ─────────────────────────────────────── */
+.history-list {
+  max-height: 50vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--panel-2);
+}
+.history-item:hover { background: var(--hover); border-color: var(--brand); }
+.history-item.active { border-color: var(--brand); background: var(--hover); }
+.history-item-time {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.history-item-type { font-size: 11px; white-space: nowrap; }
+.history-item-counts { display: flex; gap: 6px; white-space: nowrap; }
+.history-item-counts .badge { padding: 2px 8px; font-size: 11px; }
+.history-item-time { font-size: 11px; white-space: nowrap; }
 
 /* ── Log panel ────────────────────────────────────────── */
 .log-panel { overflow: hidden; }
