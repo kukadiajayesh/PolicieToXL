@@ -123,6 +123,27 @@ body {
 .card-head h2 { margin: 0; }
 .count { color: var(--muted); font-weight: 400; }
 
+/* Results tabs — shown only when a batch turns out to mix document types */
+.result-tabs {
+  display: flex;
+  gap: 6px;
+  margin: -4px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.result-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+}
+.result-tab:hover { color: var(--text); }
+.result-tab.active { color: var(--brand); border-bottom-color: var(--brand); }
+.result-tab .count { color: inherit; opacity: 0.75; }
+
 .row { display: flex; gap: 8px; align-items: center; }
 .row.gap { margin-top: 14px; flex-wrap: wrap; }
 

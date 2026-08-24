@@ -121,6 +121,13 @@ const FITNESS_COLUMNS = [
   "Source File",
 ];
 
+// The backend always asks the model to classify the document itself (see
+// _EXTRACT_PROMPT / _VISION_PROMPT in extract_policies.py) — every row already
+// carries its own "Document Type", independent of whatever the user has the
+// Type dropdown set to. Anything not explicitly "Vehicle Fitness" is treated
+// as Insurance, so a blank/unrecognized value degrades gracefully.
+const rowDocType = (row) => (row?.["Document Type"] === "Vehicle Fitness" ? "Vehicle Fitness" : "Insurance");
+
 const COLUMN_HELP = {
   "NCB (applied this yr)":
     "Read directly off the policy document (not calculated) — the model looks for the no-claim bonus % printed on the page and copies it as-is. Hover the 🔍 on a row to see where in the PDF it was found.",
@@ -162,13 +169,27 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState(null);
   const [dragging, setDragging] = useState(false);
-  const [docType, setDocType] = useState(
-    () => localStorage.getItem("docType") || "Insurance"
-  );
-  useEffect(() => {
-    localStorage.setItem("docType", docType);
-  }, [docType]);
-  const currentColumns = docType === "Vehicle Fitness" ? FITNESS_COLUMNS : INSURANCE_COLUMNS;
+
+  // Every extracted row is independently classified by the model (see
+  // rowDocType), so a batch can contain both document types. Group rows by
+  // their detected type; a Results tab per type only appears once a batch
+  // actually turns out mixed — a single-type batch keeps the plain table.
+  const typeGroups = useMemo(() => {
+    const groups = { Insurance: [], "Vehicle Fitness": [] };
+    rows.forEach((row, i) => groups[rowDocType(row)].push(i));
+    return groups;
+  }, [rows]);
+  const hasMixedTypes = typeGroups.Insurance.length > 0 && typeGroups["Vehicle Fitness"].length > 0;
+  const [resultTab, setResultTab] = useState(null);
+  const activeType = hasMixedTypes
+    ? (resultTab && typeGroups[resultTab]?.length ? resultTab : "Insurance")
+    : typeGroups.Insurance.length
+    ? "Insurance"
+    : typeGroups["Vehicle Fitness"].length
+    ? "Vehicle Fitness"
+    : "Insurance"; // no rows yet — Insurance is the more common default
+  const currentColumns = activeType === "Vehicle Fitness" ? FITNESS_COLUMNS : INSURANCE_COLUMNS;
+  const visibleRowIdxs = typeGroups[activeType] || [];
 
   const [theme, setTheme] = useState(
     () => localStorage.getItem("theme") || "system"
@@ -445,7 +466,6 @@ export default function App() {
       const task = {
         id: uid(),
         timestamp: Date.now(),
-        docType,
         rows: [],
         doneCount: 0,
         errorCount: 0,
@@ -465,7 +485,7 @@ export default function App() {
         taskId,
       })),
     ]);
-  }, [geminiStatus, loadedTaskId, docType]);
+  }, [geminiStatus, loadedTaskId]);
 
   const onDrop = (e) => {
     e.preventDefault();
@@ -635,7 +655,6 @@ export default function App() {
     setRows(rows.map((r, i) => ({ ...r, _qidx: i })));
     setLoadedTaskId(task.id);
     currentTaskRef.current = null;
-    if (task.docType) setDocType(task.docType);
     setHistoryOpen(false);
     const errorCount = task.errorCount ?? 0;
     flash(
@@ -671,10 +690,13 @@ export default function App() {
 
   const copyAllData = async () => {
     if (!rows.length) return flash("No results to copy.", "error");
+    // When the batch is mixed, only the active tab's rows share currentColumns
+    // — copying the other type's rows against these columns would misalign.
+    const visibleRows = visibleRowIdxs.map((i) => rows[i]);
     const copyCols = currentColumns.filter((c) => c !== "Source File");
     try {
-      await navigator.clipboard.writeText(rowsToCsv(rows, copyCols));
-      flash(`Copied ${rows.length} rows to clipboard.`, "info");
+      await navigator.clipboard.writeText(rowsToCsv(visibleRows, copyCols));
+      flash(`Copied ${visibleRows.length} rows to clipboard.`, "info");
     } catch {
       flash("Could not copy to clipboard.", "error");
     }
@@ -749,10 +771,11 @@ export default function App() {
   const docModalWrapRef = useRef(null);
 
   // Rows that can be opened in the verify modal, in table order — the set the
-  // prev/next arrows step through.
+  // prev/next arrows step through. Scoped to the active tab so stepping
+  // through a mixed batch doesn't jump between document types mid-review.
   const docRowIdxs = useMemo(
-    () => rows.map((r, i) => (r._doc_id ? i : -1)).filter((i) => i >= 0),
-    [rows]
+    () => visibleRowIdxs.filter((i) => rows[i]._doc_id),
+    [visibleRowIdxs, rows]
   );
 
   const openDocModal = (rowIdx, zoom = 1) => {
@@ -926,16 +949,6 @@ export default function App() {
         <div className="section-head">
           <h2>1 · Add policy PDFs</h2>
           <div className="engine-bar">
-            <select
-              value={docType}
-              onChange={(e) => setDocType(e.target.value)}
-              className="model-select-btn"
-              style={{ marginRight: "12px", background: "var(--bg)", color: "var(--fg)" }}
-              disabled={!!loadedTaskId}
-            >
-              <option value="Insurance">Type: Insurance</option>
-              <option value="Vehicle Fitness">Type: Vehicle Fitness</option>
-            </select>
             <span className="engine-label">Engine: Gemini (Google AI)</span>
             <div className="ollama-config" style={{ marginLeft: "12px" }}>
               {geminiStatus === "checking" && <span className="muted">Checking…</span>}
@@ -1090,6 +1103,23 @@ export default function App() {
           </div>
         </div>
 
+        {hasMixedTypes && (
+          <div className="result-tabs">
+            <button
+              className={"result-tab" + (activeType === "Insurance" ? " active" : "")}
+              onClick={() => setResultTab("Insurance")}
+            >
+              Insurance <span className="count">({typeGroups.Insurance.length})</span>
+            </button>
+            <button
+              className={"result-tab" + (activeType === "Vehicle Fitness" ? " active" : "")}
+              onClick={() => setResultTab("Vehicle Fitness")}
+            >
+              Vehicle Fitness <span className="count">({typeGroups["Vehicle Fitness"].length})</span>
+            </button>
+          </div>
+        )}
+
         {rows.length === 0 ? (
           <div className="empty">Extracted rows will appear here — fully editable before export.</div>
         ) : (
@@ -1106,8 +1136,9 @@ export default function App() {
               </thead>
               <tbody>
                 {rows.map((row, i) => (
+                  rowDocType(row) !== activeType ? null :
                   <tr key={i}>
-                    <td className="rownum">{i + 1}</td>
+                    <td className="rownum">{visibleRowIdxs.indexOf(i) + 1}</td>
                     {currentColumns.map((c) => {
                       const raw = row[c] ?? "";
                       const hasLoc = !!(row._doc_id && row._locations?.[c]);
@@ -1435,6 +1466,11 @@ export default function App() {
                     const rows = task.rows ?? (task.row ? [task.row] : []);
                     const doneCount = task.doneCount ?? (task.status === "done" ? 1 : 0);
                     const errorCount = task.errorCount ?? (task.status === "error" ? 1 : 0);
+                    // Detected from the rows themselves, same as the Results tabs —
+                    // there's no more manual type selection to fall back on.
+                    const types = new Set(rows.map(rowDocType));
+                    const typeLabel =
+                      types.size > 1 ? "Mixed" : types.size === 1 ? [...types][0] : task.docType || "—";
                     return (
                       <div
                         key={task.id}
@@ -1442,7 +1478,7 @@ export default function App() {
                         onClick={() => restoreTaskToTable({ ...task, rows, doneCount, errorCount })}
                       >
                         <span className="history-item-time">{formatHistoryTime(task.timestamp)}</span>
-                        <span className="history-item-type muted">{task.docType}</span>
+                        <span className="history-item-type muted">{typeLabel}</span>
                         <span className="history-item-counts">
                           {doneCount > 0 && <span className="badge done">{doneCount} done</span>}
                           {errorCount > 0 && <span className="badge error">{errorCount} failed</span>}

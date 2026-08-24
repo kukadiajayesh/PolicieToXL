@@ -32,7 +32,7 @@ chmod +x "$APPDIR/AppRun"
 
 if [ ! -x appimagetool ]; then
   curl -fL -o appimagetool \
-    https://github.com/AppImage/AppImageKit/releases/latest/download/appimagetool-x86_64.AppImage
+    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
   chmod +x appimagetool
 fi
 
