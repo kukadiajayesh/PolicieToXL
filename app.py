@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 import io
+import base64
 import re
 import sys
 import glob
@@ -799,8 +800,22 @@ def _native_pick(kind: str, default_dir: str = "") -> str | None:
 
     if sys.platform == "win32":
         q = lambda v: v.replace("'", "''")  # PowerShell single-quoted string escape
-        # A TopMost owner window keeps the dialog in front of the browser.
-        owner = "$o=New-Object System.Windows.Forms.Form;$o.TopMost=$true;$o.ShowInTaskbar=$false;"
+        # The dialog is opened by a background process, so Windows' foreground
+        # lock can leave it hidden behind the browser (or never activated). Show a
+        # transparent 1x1 TopMost owner at screen centre (the dialog centres on its
+        # owner, so it must be on-screen), tap Alt (which lifts the foreground
+        # lock), then activate the owner so the dialog opens in front with focus.
+        owner = (
+            "Add-Type -AssemblyName System.Drawing;"
+            "Add-Type -Name U -Namespace W -MemberDefinition '"
+            "[DllImport(\"user32.dll\")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);"
+            "[DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);';"
+            "$o=New-Object System.Windows.Forms.Form;$o.TopMost=$true;$o.ShowInTaskbar=$false;"
+            "$o.FormBorderStyle='None';$o.Opacity=0;$o.StartPosition='CenterScreen';"
+            "$o.Size=New-Object System.Drawing.Size(1,1);$o.Show();"
+            "[W.U]::keybd_event(0x12,0,0,[UIntPtr]::Zero);[W.U]::keybd_event(0x12,0,2,[UIntPtr]::Zero);"
+            "[void][W.U]::SetForegroundWindow($o.Handle);$o.Activate();"
+        )
         if kind == "folder":
             body = (
                 "$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
@@ -820,7 +835,9 @@ def _native_pick(kind: str, default_dir: str = "") -> str | None:
             "Add-Type -AssemblyName System.Windows.Forms;" + owner + body
         )
         r = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-Command", ps],
+            # -EncodedCommand (UTF-16LE base64) sidesteps Windows command-line quote mangling.
+            ["powershell", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass",
+             "-EncodedCommand", base64.b64encode(ps.encode("utf-16-le")).decode("ascii")],
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **run,
         )
         out = (r.stdout or b"").decode("utf-8", "replace").strip().lstrip("\ufeff")
@@ -886,11 +903,19 @@ def api_watch_pick():
     """Native picker for the watch folder ("folder") or the workbook ("excel")."""
     kind = (request.get_json(silent=True) or {}).get("kind")
     s = _watcher.settings()
+    # One dialog at a time — repeated clicks would otherwise stack hidden dialogs.
+    if not _pick_lock.acquire(blocking=False):
+        return jsonify({"error": "A picker window is already open — finish or cancel it first."}), 409
     try:
         path = _native_pick("folder" if kind == "folder" else "excel", s["folder"])
     except Exception as e:  # noqa: BLE001
         return jsonify({"error": str(e)}), 500
+    finally:
+        _pick_lock.release()
     return jsonify({"path": path} if path else {"cancelled": True})
+
+
+_pick_lock = threading.Lock()
 
 
 @app.route("/api/watch/open", methods=["POST"])
