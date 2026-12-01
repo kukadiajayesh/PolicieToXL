@@ -1,6 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Icon, GRIP_SVG } from "./Icons.jsx";
 
-function ModelDropdown({ models, value, onChange, disabled }) {
+// "12/20" when the daily request limit is known, "12 today" otherwise.
+function usageBadge(u) {
+  if (!u) return null;
+  if (u.retry_in > 0) return { text: `wait ${u.retry_in}s`, cls: "out" };
+  const used = u.used.rpd, lim = u.limits.rpd;
+  if (lim) {
+    const left = lim - used;
+    return { text: `${used}/${lim}`, cls: left <= 0 ? "out" : left / lim < 0.2 ? "low" : "" };
+  }
+  return used ? { text: `${used} today`, cls: "" } : null;
+}
+
+function ModelDropdown({ models, value, onChange, disabled, usage, onOpen }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const selected = models.find((m) => m.name === value) || null;
@@ -15,7 +28,7 @@ function ModelDropdown({ models, value, onChange, disabled }) {
     <div className="model-select-wrap" ref={ref}>
       <button
         className="model-select-btn"
-        onClick={() => !disabled && setOpen((v) => !v)}
+        onClick={() => { if (disabled) return; if (!open) onOpen?.(); setOpen((v) => !v); }}
         type="button"
         disabled={disabled}
       >
@@ -23,12 +36,12 @@ function ModelDropdown({ models, value, onChange, disabled }) {
           <>
 
             <span className="model-real-name">{selected.name}</span>
-            {selected.recommended && <span className="model-rec" title="Recommended">★</span>}
+            {selected.recommended && <span className="model-rec" title="Recommended"><Icon name="star" size={11} /></span>}
           </>
         ) : (
           <span className="model-kind">Select model</span>
         )}
-        <span className="model-chevron">{open ? "▴" : "▾"}</span>
+        <span className="model-chevron"><Icon name={open ? "chevron-up" : "chevron-down"} size={14} /></span>
       </button>
       {open && (
         <ul className="model-dropdown">
@@ -40,7 +53,15 @@ function ModelDropdown({ models, value, onChange, disabled }) {
             >
 
               <span className="model-real-name">{m.name}</span>
-              {m.recommended && <span className="model-rec" title="Recommended">★</span>}
+              {m.recommended && <span className="model-rec" title="Recommended"><Icon name="star" size={11} /></span>}
+              {(() => {
+                const b = usageBadge(usage?.[m.name]);
+                return b && (
+                  <span className={"model-usage " + b.cls} title="Requests sent by this app today (/ daily limit, once Google has reported it)">
+                    {b.text}
+                  </span>
+                );
+              })()}
             </li>
           ))}
         </ul>
@@ -49,7 +70,7 @@ function ModelDropdown({ models, value, onChange, disabled }) {
   );
 }
 
-const AMOUNT_COLS = new Set(["Premium", "Premium (Without GST)"]);
+const AMOUNT_COLS = new Set(["Premium"]);
 const DATE_COLS = new Set(["Date Start", "End Date"]);
 const CAMEL_COLS = new Set(["Party Name", "Type of Insurance"]);
 
@@ -105,7 +126,6 @@ const INSURANCE_COLUMNS = [
   "Policy No.",
   "Reg Number",
   "Type of Insurance",
-  "Premium (Without GST)",
   "Premium",
   "Date Start",
   "End Date",
@@ -130,7 +150,7 @@ const rowDocType = (row) => (row?.["Document Type"] === "Vehicle Fitness" ? "Veh
 
 const COLUMN_HELP = {
   "NCB (applied this yr)":
-    "Read directly off the policy document (not calculated) — the model looks for the no-claim bonus % printed on the page and copies it as-is. Hover the 🔍 on a row to see where in the PDF it was found.",
+    "Read directly off the policy document (not calculated) — the model looks for the no-claim bonus % printed on the page and copies it as-is. Hover the magnifier icon on a cell to see where in the PDF it was found.",
 };
 
 const STATUS = {
@@ -151,9 +171,9 @@ const pickDefaultModel = (models) =>
 
 const THEME_ORDER = ["system", "light", "dark"];
 const THEME_META = {
-  system: { icon: "🖥", label: "System" },
-  light: { icon: "☀", label: "Light" },
-  dark: { icon: "🌙", label: "Dark" },
+  system: { icon: "monitor", label: "System" },
+  light: { icon: "sun", label: "Light" },
+  dark: { icon: "moon", label: "Dark" },
 };
 
 const autoGrowCell = (el) => {
@@ -188,7 +208,102 @@ export default function App() {
     : typeGroups["Vehicle Fitness"].length
     ? "Vehicle Fitness"
     : "Insurance"; // no rows yet — Insurance is the more common default
-  const currentColumns = activeType === "Vehicle Fitness" ? FITNESS_COLUMNS : INSURANCE_COLUMNS;
+  // User-chosen column order per document type (drag headers to reorder),
+  // saved in localStorage. Saved names that no longer exist are dropped and
+  // newly added columns are appended, so field changes never break the table.
+  const [colOrder, setColOrder] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("pdfxl_col_order") || "{}"); } catch { return {}; }
+  });
+  useEffect(() => { localStorage.setItem("pdfxl_col_order", JSON.stringify(colOrder)); }, [colOrder]);
+  const baseColumns = activeType === "Vehicle Fitness" ? FITNESS_COLUMNS : INSURANCE_COLUMNS;
+  const savedOrder = (colOrder[activeType] || []).filter((c) => baseColumns.includes(c));
+  const currentColumns = [...savedOrder, ...baseColumns.filter((c) => !savedOrder.includes(c))];
+  // Drag-to-reorder: while dragging, `previewOrder` is rendered live so the
+  // other columns slide out of the way (FLIP-animated below); it's committed
+  // on drop and discarded (sliding back) if the drag is cancelled.
+  const [dragCol, setDragCol] = useState(null);
+  const [previewOrder, setPreviewOrder] = useState(null);
+  const shownColumns = previewOrder || currentColumns;
+  const tableRef = useRef(null);
+  const colPosRef = useRef({});
+  const colOrderKeyRef = useRef("");
+
+  const onColDragStart = (e, c) => {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", c);
+    const ghost = document.createElement("div");
+    ghost.className = "col-drag-ghost";
+    ghost.innerHTML = GRIP_SVG;
+    ghost.append(" " + c);
+    document.body.appendChild(ghost);
+    e.dataTransfer.setDragImage(ghost, 14, 14);
+    setTimeout(() => ghost.remove(), 0);
+    setDragCol(c);
+    setPreviewOrder(currentColumns);
+  };
+
+  const onTableDragOver = (e) => {
+    if (!dragCol || !tableRef.current) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const c = e.target.closest?.("[data-col]")?.dataset.col;
+    if (!c || c === dragCol) return;
+    const th = tableRef.current.querySelector(`th[data-col="${CSS.escape(c)}"]`);
+    if (!th) return;
+    // Swap only once the cursor crosses the target's midpoint (layout
+    // position, ignoring running transforms) — no flicker between columns
+    // of different widths.
+    const x = e.clientX - tableRef.current.getBoundingClientRect().left;
+    const mid = th.offsetLeft + th.offsetWidth / 2;
+    const iD = shownColumns.indexOf(dragCol);
+    const iC = shownColumns.indexOf(c);
+    if ((iC > iD && x < mid) || (iC < iD && x > mid)) return;
+    const next = shownColumns.filter((col) => col !== dragCol);
+    next.splice(next.indexOf(c) + (iC > iD ? 1 : 0), 0, dragCol);
+    setPreviewOrder(next);
+  };
+
+  const onTableDrop = (e) => {
+    if (!dragCol) return;
+    e.preventDefault(); // also stops the header text landing in a cell
+    if (previewOrder) setColOrder((o) => ({ ...o, [activeType]: previewOrder }));
+  };
+
+  const onColDragEnd = () => {
+    setDragCol(null);
+    setPreviewOrder(null);
+  };
+
+  // FLIP: when the column order changes, start each moved column's cells at
+  // their old x and transition them to the new spot.
+  useLayoutEffect(() => {
+    const t = tableRef.current;
+    if (!t) return;
+    const pos = {};
+    t.querySelectorAll("th[data-col]").forEach((th) => { pos[th.dataset.col] = th.offsetLeft; });
+    const key = shownColumns.join("|");
+    if (colOrderKeyRef.current && colOrderKeyRef.current !== key) {
+      const prev = colPosRef.current;
+      const moved = Object.keys(pos).filter((c) => prev[c] != null && prev[c] !== pos[c]);
+      const cells = (c) => t.querySelectorAll(`[data-col="${CSS.escape(c)}"]`);
+      moved.forEach((c) => cells(c).forEach((el) => {
+        el.style.transition = "none";
+        el.style.transform = `translateX(${prev[c] - pos[c]}px)`;
+      }));
+      void t.offsetWidth; // commit the start position before animating
+      moved.forEach((c) => cells(c).forEach((el) => {
+        el.style.transition = "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+        el.style.transform = "";
+      }));
+    }
+    colOrderKeyRef.current = key;
+    colPosRef.current = pos;
+    t.querySelectorAll("[data-col]").forEach((el) =>
+      el.classList.toggle("col-dragging", el.dataset.col === dragCol)
+    );
+  });
+
+  const resetColumns = () => setColOrder((o) => { const n = { ...o }; delete n[activeType]; return n; });
   const visibleRowIdxs = typeGroups[activeType] || [];
 
   const [theme, setTheme] = useState(
@@ -219,6 +334,8 @@ export default function App() {
     }
   });
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [usage, setUsage] = useState(null); // model → {used, limits, retry_in}
   // Set once a saved task's results have been loaded into the table — locks
   // the uploader until "Start New Task" explicitly clears it.
   const [loadedTaskId, setLoadedTaskId] = useState(null);
@@ -264,6 +381,28 @@ export default function App() {
   // once we know a valid key is configured.
   useEffect(() => { checkGemini(); }, []);
 
+  // Tell the server this tab is open, and that it's closing — the server quits
+  // a few seconds after the last tab closes (a reload checks back in in time).
+  useEffect(() => {
+    const tab = crypto.randomUUID?.() || String(Math.random()).slice(2);
+    const body = JSON.stringify({ tab });
+    const beat = () =>
+      fetch("/api/heartbeat", { method: "POST", body, keepalive: true }).catch(() => {});
+    const onHide = () => navigator.sendBeacon("/api/tab_closed", body);
+    const onShow = () => document.visibilityState === "visible" && beat();
+    beat();
+    const timer = setInterval(beat, 5000);
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", beat); // back/forward-cache restore
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", beat);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, []);
+
   // On mount: ask the backend whether this is a dev (source) run or a packaged
   // production build. The debug logs panel only makes sense for the former.
   useEffect(() => {
@@ -297,6 +436,7 @@ export default function App() {
   const applyGeminiStatus = (data) => {
     if (data.ok) {
       setGeminiModels(data.models || []);
+      fetchUsage((data.models || []).map((m) => m.name));
       setGeminiModel((m) => m || pickDefaultModel(data.models));
       setGeminiStatus("ok");
       return;
@@ -304,6 +444,25 @@ export default function App() {
     setGeminiError(data.error || "Gemini not reachable");
     setGeminiStatus(data.key_set ? "error" : "no-key");
   };
+
+  const fetchUsage = async (names) => {
+    const list = names || geminiModels.map((m) => m.name);
+    if (!list.length) return;
+    try {
+      const { data } = await fetchJson(`/api/gemini/usage?models=${encodeURIComponent(list.join(","))}`);
+      setUsage(data.models || null);
+    } catch {
+      // usage display is best-effort
+    }
+  };
+
+  // Live-refresh the usage panel while it's open (per-minute counts decay).
+  useEffect(() => {
+    if (!usageOpen) return;
+    fetchUsage();
+    const t = setInterval(fetchUsage, 5000);
+    return () => clearInterval(t);
+  }, [usageOpen, geminiModels]);
 
   const checkGemini = async () => {
     setGeminiStatus("checking");
@@ -328,21 +487,6 @@ export default function App() {
       setGeminiKeyInfo(null);
       setGeminiKeyError(err.message);
     }
-  };
-
-  const quitApp = async () => {
-    if (!window.confirm("Stop the server and close the app?")) return;
-    try {
-      await fetch("/api/shutdown", { method: "POST" });
-    } catch {
-      // Server may drop the connection before responding — that's expected.
-    }
-    // Browsers only allow window.close() on tabs opened by script, so this is
-    // a best-effort attempt; the message below covers the case it's ignored.
-    window.close();
-    document.body.innerHTML =
-      '<div style="display:flex;align-items:center;justify-content:center;height:100vh;' +
-      'font:16px system-ui;color:#888;">Server stopped — you can close this tab.</div>';
   };
 
   const saveGeminiKey = async () => {
@@ -516,6 +660,7 @@ export default function App() {
 
     for (let i = 0; i < modelsToTry.length; i++) {
       const model = modelsToTry[i];
+      setItemStatus(item.id, "reading", null, model); // show the model in use live
       try {
         let res;
         if (item.file) {
@@ -620,6 +765,7 @@ export default function App() {
       Array.from({ length: Math.min(limit, targets.length) }, worker)
     );
     setBusy(false);
+    fetchUsage();
     flash("Done processing.", "info");
   };
 
@@ -902,7 +1048,10 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <div>
-            <h1>Insurance Policy Extractor</h1>
+            <div className="title-row">
+              <h1>Insurance Policy Extractor</h1>
+              <span className="offline-pill"><Icon name="dot" size={8} /> Local only</span>
+            </div>
             <p className="sub">Offline PDF → Excel. Nothing leaves your machine.</p>
           </div>
         </div>
@@ -912,35 +1061,17 @@ export default function App() {
             onClick={cycleTheme}
             title={`Theme: ${THEME_META[theme].label} (click to change)`}
           >
-            <span className="t-icon">{THEME_META[theme].icon}</span>
+            <Icon name={THEME_META[theme].icon} className="t-icon" />
             {THEME_META[theme].label}
           </button>
           <button className="theme-toggle" onClick={() => setHistoryOpen(true)} title="Task history">
-            <span className="t-icon">🕘</span>
+            <Icon name="history" className="t-icon" />
             History
           </button>
           <button className="theme-toggle" onClick={openSettings} title="Settings">
-            <span className="t-icon">⚙</span>
+            <Icon name="settings" className="t-icon" />
             Settings
           </button>
-          <button className="theme-toggle" onClick={quitApp} title="Stop the server and close the app">
-            <svg
-              className="t-icon quit-icon"
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-              <line x1="12" y1="2" x2="12" y2="12" />
-            </svg>
-            Quit
-          </button>
-          <span className="offline-pill">● Local only</span>
         </div>
       </header>
 
@@ -954,15 +1085,15 @@ export default function App() {
               {geminiStatus === "checking" && <span className="muted">Checking…</span>}
               {geminiStatus === "no-key" && (
                 <span className="gemini-key-row">
-                  <span className="ollama-err">✕ No API key</span>
+                  <span className="ollama-err"><Icon name="alert-circle" /> No API key</span>
                   <button className="key-save-btn" onClick={openSettings}>
-                    ⚙ Add key in Settings
+                    <Icon name="settings" size={13} /> Add key in Settings
                   </button>
                 </span>
               )}
               {geminiStatus === "error" && (
                 <span className="ollama-err" title={geminiError}>
-                  ✕ {geminiError || "Not reachable"}
+                  <Icon name="alert-circle" /> {geminiError || "Not reachable"}
                   <button className="retry-btn" onClick={checkGemini}>Retry</button>
                 </span>
               )}
@@ -973,9 +1104,14 @@ export default function App() {
                     value={geminiModel}
                     onChange={setGeminiModel}
                     disabled={!!loadedTaskId}
+                    usage={usage}
+                    onOpen={() => fetchUsage()}
                   />
+                  <button className="key-save-btn usage-btn" onClick={() => setUsageOpen(true)} title="Gemini usage and limits per model">
+                    <Icon name="gauge" size={13} /> Usage
+                  </button>
                   <span className="muted engine-cloud-note" title="The Gemini engine sends document contents to Google's API.">
-                    ☁ sends PDFs to Google
+                    <Icon name="cloud" size={13} /> sends PDFs to Google
                   </span>
                 </>
               )}
@@ -990,7 +1126,7 @@ export default function App() {
           onDrop={onDrop}
           onClick={(e) => { if (!e.defaultPrevented && geminiStatus === "ok" && !loadedTaskId) fileInput.current?.click(); }}
         >
-          <div className="dz-icon">⬆</div>
+          <div className="dz-icon"><Icon name="upload" size={26} strokeWidth={1.75} /></div>
           <div className="dz-text">
             {loadedTaskId ? (
               <>
@@ -1000,7 +1136,7 @@ export default function App() {
                   className="dz-folder-btn"
                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); startNewTask(); }}
                 >
-                  🆕 Start New Task
+                  <Icon name="square-plus" /> Start New Task
                 </button>
               </>
             ) : geminiStatus === "ok" ? (
@@ -1011,7 +1147,7 @@ export default function App() {
                   className="dz-folder-btn"
                   onClick={(e) => { e.preventDefault(); e.stopPropagation(); folderInput.current?.click(); }}
                 >
-                  📁 Pick a folder
+                  <Icon name="folder" /> Pick a folder
                 </button>
               </>
             ) : (
@@ -1044,11 +1180,16 @@ export default function App() {
             <div className="file-grid">
               {queue.map((it) => (
                 <div key={it.id} className={`file-box status-${it.status}`}>
-                  <button className="file-box-x" onClick={() => removeItem(it.id)} title="Remove">×</button>
-                  <div className="file-box-icon">📄</div>
+                  <button className="file-box-x" onClick={() => removeItem(it.id)} title="Remove"><Icon name="x" /></button>
+                  <div className="file-box-icon"><Icon name="file" size={18} strokeWidth={1.75} /></div>
                   <div className="file-box-body">
                     <div className="file-box-name" title={it.name}>{it.name}</div>
-                    {it.usedModel && <div className="muted" style={{fontSize: "10px", marginTop: "2px"}}>Model: {it.usedModel}</div>}
+                    {it.usedModel && it.status !== "pending" && (
+                      <div className={`file-box-model model-${it.status}`}>
+                        {it.status === "reading" ? "Running: " : it.status === "error" ? "Failed on: " : "Model: "}
+                        {it.usedModel}
+                      </div>
+                    )}
                     {it.error && (
                       <div className="file-box-error-wrap">
                         <div
@@ -1071,10 +1212,7 @@ export default function App() {
                           title="Copy error"
                           onClick={() => copyError(it.error)}
                         >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                          </svg>
+                          <Icon name="copy" size={12} />
                         </button>
                       </div>
                     )}
@@ -1095,10 +1233,15 @@ export default function App() {
           <h2>2 · Results {rows.length > 0 && <span className="count">({rows.length})</span>}</h2>
           <div className="row output-row">
             <button className="btn ghost" onClick={startNewTask} disabled={busy || (!rows.length && !queue.length)}>
-              🆕 Start New Task
+              <Icon name="square-plus" /> Start New Task
             </button>
+            {colOrder[activeType] && (
+              <button className="btn" onClick={resetColumns} title="Restore the default column order">
+                <Icon name="reset" /> Reset columns
+              </button>
+            )}
             <button className="btn primary" onClick={copyAllData} disabled={busy || !rows.length}>
-              📋 Copy
+              <Icon name="copy" /> Copy
             </button>
           </div>
         </div>
@@ -1124,12 +1267,22 @@ export default function App() {
           <div className="empty">Extracted rows will appear here — fully editable before export.</div>
         ) : (
           <div className="table-wrap" ref={tableWrapRef}>
-            <table>
+            <table ref={tableRef} onDragOver={onTableDragOver} onDrop={onTableDrop}>
               <thead>
                 <tr>
                   <th className="rownum">#</th>
-                  {currentColumns.map((c) => (
-                    <th key={c} title={COLUMN_HELP[c]}>{c}</th>
+                  {shownColumns.map((c) => (
+                    <th
+                      key={c}
+                      data-col={c}
+                      title={(COLUMN_HELP[c] ? COLUMN_HELP[c] + "\n\n" : "") + "Drag to reorder columns"}
+                      draggable
+                      className="th-drag"
+                      onDragStart={(e) => onColDragStart(e, c)}
+                      onDragEnd={onColDragEnd}
+                    >
+                      <span className="th-grip"><Icon name="grip" size={12} /></span>{c}
+                    </th>
                   ))}
                   <th></th>
                 </tr>
@@ -1139,17 +1292,17 @@ export default function App() {
                   rowDocType(row) !== activeType ? null :
                   <tr key={i}>
                     <td className="rownum">{visibleRowIdxs.indexOf(i) + 1}</td>
-                    {currentColumns.map((c) => {
+                    {shownColumns.map((c) => {
                       const raw = row[c] ?? "";
                       const hasLoc = !!(row._doc_id && row._locations?.[c]);
                       const verifyBadge = hasLoc ? (
-                        <span className="verify-badge" title="Hover to preview from PDF">🔍</span>
+                        <span className="verify-badge" title="Hover to preview from PDF"><Icon name="search" size={11} /></span>
                       ) : null;
                       const tdClass = (base) =>
                         (base ? base + " " : "") + (hasLoc ? "has-loc" : "");
                       if (AMOUNT_COLS.has(c)) {
                         return (
-                          <td key={c} className={tdClass("col-amount")} {...cellHoverProps(row, c)}>
+                          <td key={c} data-col={c} className={tdClass("col-amount")} {...cellHoverProps(row, c)}>
                             <input className="cell cell-amount" value={formatAmount(raw)} onChange={(e) => editCell(i, c, e.target.value)} />
                             {verifyBadge}
                           </td>
@@ -1157,14 +1310,14 @@ export default function App() {
                       }
                       if (DATE_COLS.has(c)) {
                         return (
-                          <td key={c} className={tdClass("col-date")} {...cellHoverProps(row, c)}>
+                          <td key={c} data-col={c} className={tdClass("col-date")} {...cellHoverProps(row, c)}>
                             <input className="cell cell-date" value={formatDate(raw)} onChange={(e) => editCell(i, c, e.target.value)} />
                             {verifyBadge}
                           </td>
                         );
                       }
                       return (
-                        <td key={c} className={tdClass("")} {...cellHoverProps(row, c)}>
+                        <td key={c} data-col={c} className={tdClass("")} {...cellHoverProps(row, c)}>
                           <textarea
                             className="cell"
                             ref={autoGrowCell}
@@ -1179,14 +1332,14 @@ export default function App() {
                     })}
                     <td className="row-actions">
                       <div className="row-actions-stack">
-                        <button className="x" onClick={() => deleteRow(i)} title="Delete row">×</button>
+                        <button className="x" onClick={() => deleteRow(i)} title="Delete row"><Icon name="x" /></button>
                         {row._doc_id && (
                           <button
                             className="row-preview-btn"
                             onClick={() => openDocModal(i)}
                             title="Preview PDF with all extracted fields"
                           >
-                            🔍
+                            <Icon name="search" size={13} />
                           </button>
                         )}
                       </div>
@@ -1215,7 +1368,7 @@ export default function App() {
       {preview && (
         <div className="pdf-preview-pop" style={{ left: preview.x, top: preview.y }}>
           <div className="pdf-preview-cap">
-            <span className="pdf-preview-zoom">🔍</span>
+            <span className="pdf-preview-zoom"><Icon name="search" size={12} /></span>
             <span>{preview.col} — from PDF</span>
           </div>
           <div className="pdf-preview-frame">
@@ -1244,7 +1397,7 @@ export default function App() {
                   disabled={docModalPos <= 0}
                   title="Previous record (←)"
                 >
-                  ‹
+                  <Icon name="chevron-left" size={16} />
                 </button>
                 <span className="doc-modal-count">
                   {docModalPos + 1} / {docRowIdxs.length}
@@ -1255,9 +1408,9 @@ export default function App() {
                   disabled={docModalPos < 0 || docModalPos >= docRowIdxs.length - 1}
                   title="Next record (→)"
                 >
-                  ›
+                  <Icon name="chevron-right" size={16} />
                 </button>
-                <button className="x" onClick={closeDocModal} title="Close">×</button>
+                <button className="x" onClick={closeDocModal} title="Close"><Icon name="x" /></button>
               </div>
             </div>
             <div className="doc-modal-body">
@@ -1294,7 +1447,7 @@ export default function App() {
                       disabled={docModal.zoom <= ZOOM_MIN}
                       title="Zoom out"
                     >
-                      −
+                      <Icon name="minus" />
                     </button>
                     <span className="zoom-level" onClick={resetZoomDocModal} title="Reset zoom">
                       {Math.round(docModal.zoom * 100)}%
@@ -1305,7 +1458,7 @@ export default function App() {
                       disabled={docModal.zoom >= ZOOM_MAX}
                       title="Zoom in"
                     >
-                      +
+                      <Icon name="plus" />
                     </button>
                   </div>
                 </div>
@@ -1358,12 +1511,89 @@ export default function App() {
         </div>
       )}
 
+      {usageOpen && (
+        <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setUsageOpen(false); }}>
+          <div className="modal-card usage-card">
+            <div className="modal-head">
+              <h2>Gemini usage &amp; limits</h2>
+              <button className="x" onClick={() => setUsageOpen(false)} title="Close"><Icon name="x" /></button>
+            </div>
+            <p className="muted settings-hint">
+              Counts are requests this app sent with your key. Google doesn't publish your
+              quota through the API, so a limit appears here the first time Google reports it in
+              a rate-limit error. Daily counts reset at midnight Pacific time. Usage of the same
+              key from other apps isn't included. See your real quota on{" "}
+              <a href="https://aistudio.google.com/usage" target="_blank" rel="noreferrer">Google AI Studio</a>.
+            </p>
+            <div className="usage-table-wrap">
+              <table className="usage-table">
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Requests / min</th>
+                    <th>Tokens / min</th>
+                    <th>Requests today</th>
+                    <th>Tokens today</th>
+                    <th>Left today</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...geminiModels]
+                    .sort((a, b) => (b.name === geminiModel) - (a.name === geminiModel))
+                    .map(({ name }) => {
+                      const u = usage?.[name] || { used: { rpm: 0, tpm: 0, rpd: 0, tpd: 0 }, limits: {}, retry_in: 0 };
+                      const cell = (k) => {
+                        const used = u.used[k], lim = u.limits[k];
+                        const pct = lim ? Math.min(100, (used / lim) * 100) : 0;
+                        return (
+                          <td key={k}>
+                            <span className="usage-num">
+                              {used.toLocaleString()}
+                              {lim ? <span className="muted"> / {lim.toLocaleString()}</span> : null}
+                            </span>
+                            {lim ? (
+                              <span className="usage-bar">
+                                <span className={pct >= 100 ? "out" : pct >= 80 ? "low" : ""} style={{ width: pct + "%" }} />
+                              </span>
+                            ) : null}
+                          </td>
+                        );
+                      };
+                      const left = u.limits.rpd != null ? Math.max(0, u.limits.rpd - u.used.rpd) : null;
+                      return (
+                        <tr key={name} className={name === geminiModel ? "current" : ""}>
+                          <td className="usage-model">
+                            {name}
+                            {name === geminiModel && <span className="usage-current">in use</span>}
+                          </td>
+                          {["rpm", "tpm", "rpd", "tpd"].map(cell)}
+                          <td>
+                            {u.retry_in > 0 ? (
+                              <span className="usage-left out">Blocked · retry in {u.retry_in}s</span>
+                            ) : left == null ? (
+                              <span className="muted" title="Not known until Google reports this model's daily limit">Unknown</span>
+                            ) : (
+                              <span className={"usage-left " + (left === 0 ? "out" : left / u.limits.rpd < 0.2 ? "low" : "")}>
+                                {left.toLocaleString()} requests
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
       {settingsOpen && (
         <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setSettingsOpen(false); }}>
           <div className="modal-card">
             <div className="modal-head">
               <h2>Settings</h2>
-              <button className="x" onClick={() => setSettingsOpen(false)} title="Close">×</button>
+              <button className="x" onClick={() => setSettingsOpen(false)} title="Close"><Icon name="x" /></button>
             </div>
 
             <div className="settings-section">
@@ -1412,7 +1642,7 @@ export default function App() {
                   </button>
                 </div>
               )}
-              {geminiKeyError && <div className="ollama-err">✕ {geminiKeyError}</div>}
+              {geminiKeyError && <div className="ollama-err"><Icon name="alert-circle" /> {geminiKeyError}</div>}
             </div>
 
             <div className="settings-section">
@@ -1451,7 +1681,7 @@ export default function App() {
           <div className="modal-card">
             <div className="modal-head">
               <h2>Task History {taskHistory.length > 0 && <span className="count">({taskHistory.length})</span>}</h2>
-              <button className="x" onClick={() => setHistoryOpen(false)} title="Close">×</button>
+              <button className="x" onClick={() => setHistoryOpen(false)} title="Close"><Icon name="x" /></button>
             </div>
 
             {taskHistory.length === 0 ? (

@@ -24,6 +24,8 @@ import json
 import base64
 import logging
 import threading
+
+import gemini_usage
 import pdfplumber
 import pandas as pd
 
@@ -82,7 +84,6 @@ Required keys (use "" if not found or not applicable to the document type):
   "Policy No."          – (Insurance) policy number / ID
   "Reg Number"          – (Insurance) vehicle registration number exactly as printed
   "Type of Insurance"   – (Insurance) policy type (e.g. Comprehensive, Third Party, etc.)
-  "Premium (Without GST)" – (Insurance) net/base premium before GST, digits only
   "Premium"             – (Insurance) total premium including GST, digits only
   "Date Start"          – (Insurance) policy start date in DD/MM/YYYY
   "End Date"            – (Insurance) policy end date in DD/MM/YYYY
@@ -111,7 +112,6 @@ Required keys (use "" if not found or not applicable to the document type):
   "Policy No."          – (Insurance) policy number / ID
   "Reg Number"          – (Insurance) vehicle registration number
   "Type of Insurance"   – (Insurance) policy type as printed on the document
-  "Premium (Without GST)" – (Insurance) net/base premium before GST, digits only
   "Premium"             – (Insurance) total premium including GST, digits only
   "Date Start"          – (Insurance) policy start date in DD/MM/YYYY
   "End Date"            – (Insurance) policy end date in DD/MM/YYYY
@@ -141,7 +141,6 @@ _LLM_FIELDS = (
     "Reg Number",
     "Vehicle No",
     "Type of Insurance",
-    "Premium (Without GST)",
     "Premium",
     "Date Start",
     "End Date",
@@ -316,7 +315,16 @@ def _gemini_generate(parts: list[dict], model: str, api_key: str, timeout: int =
         if r.status_code == 404:
             raise RuntimeError(f"Unknown Gemini model '{model}': {detail or exc}")
         if r.status_code == 429:
-            raise RuntimeError(f"Gemini rate limit hit — wait a moment and retry: {detail or exc}")
+            try:
+                hit = gemini_usage.record_rate_limit(model, r.json())
+            except ValueError:
+                hit = []
+            names = {"rpm": "requests/minute", "rpd": "requests/day",
+                     "tpm": "input tokens/minute", "tpd": "input tokens/day"}
+            which = ", ".join(f"{h['limit']:,} {names[h['kind']]}" for h in hit)
+            raise RuntimeError(
+                f"Gemini rate limit hit{f' ({which})' if which else ''} — wait a moment and retry: {detail or exc}"
+            )
         raise RuntimeError(f"Gemini request failed: {detail or exc}")
     except _requests.exceptions.RequestException as exc:
         raise RuntimeError(f"Gemini request failed: {exc}")
@@ -325,6 +333,7 @@ def _gemini_generate(parts: list[dict], model: str, api_key: str, timeout: int =
         body = r.json()
     except ValueError:
         raise RuntimeError("Gemini returned a non-JSON response.")
+    gemini_usage.record(model, (body.get("usageMetadata") or {}).get("promptTokenCount", 0))
 
     try:
         resp_parts = body["candidates"][0]["content"]["parts"]
@@ -393,24 +402,38 @@ def _gemini_usable(name: str) -> bool:
     return m is None or float(m.group(1)) >= _GEMINI_MIN_VERSION
 
 
-def _recommended_gemini(names: list[str]) -> str:
-    """Pick the model to tag as "Recommended": gemini-flash-latest or the highest versioned flash.
+# Listed models that pass the probe but aren't general text→JSON models, so
+# they must never become the default even when they carry the newest version.
+_GEMINI_NOT_DEFAULT = ("transcribe", "customtools", "banana", "lite")
 
-    Every Gemini model is multimodal, so flash is the sweet spot for field
-    extraction — it reads both text and page images accurately at a fraction
-    of pro's cost/latency.
+
+def _recommended_gemini(names: list[str]) -> str:
+    """Pick the model to tag as "Recommended": the newest Gemini version available.
+
+    Highest version number wins regardless of family (flash/pro/other). At the
+    same version, stable beats preview/exp, then flash beats pro (cheaper and
+    faster), then alphabetical order breaks any remaining tie.
     """
-    if "gemini-flash-latest" in names:
-        return "gemini-flash-latest"
-    best, best_ver = "", -1.0
+    best, best_key = "", None
     for n in names:
-        m = re.fullmatch(r"gemini-(\d+(?:\.\d+)?)-flash", n)
-        if m and float(m.group(1)) > best_ver:
-            best, best_ver = n, float(m.group(1))
+        ln = n.lower()
+        if any(x in ln for x in _GEMINI_NOT_DEFAULT):
+            continue
+        m = re.match(r"gemini-(\d+(?:\.\d+)?)-", ln)
+        if not m:
+            continue
+        key = (
+            float(m.group(1)),
+            not any(x in ln for x in ("preview", "exp")),
+            "flash" in ln,
+            [-ord(c) for c in ln],  # alphabetical: earlier name wins a tie
+        )
+        if best_key is None or key > best_key:
+            best, best_key = n, key
     if best:
         return best
-    if "gemini-2.5-flash" in names:
-        return "gemini-2.5-flash"
+    if "gemini-flash-latest" in names:
+        return "gemini-flash-latest"
     for n in names:
         ln = n.lower()
         if "flash" in ln and not any(
@@ -464,8 +487,13 @@ def gemini_status(api_key: str) -> dict:
                     headers={"x-goog-api-key": api_key},
                     timeout=3.5,
                 )
+                # The probe is a real request: it counts against the quota too.
+                if res.ok:
+                    gemini_usage.record(n, (res.json().get("usageMetadata") or {}).get("promptTokenCount", 0))
+                elif res.status_code == 429:
+                    gemini_usage.record_rate_limit(n, res.json())
                 return res.status_code not in (404, 503)
-            except _requests.exceptions.RequestException:
+            except (_requests.exceptions.RequestException, ValueError):
                 return False
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
