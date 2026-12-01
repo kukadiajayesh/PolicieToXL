@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 
 // Build to ./dist (served by Flask). Use relative asset paths so the bundle
 // works when served from the Flask root. During `npm run dev`, /api calls are
-// proxied to the Flask server on :5000.
+// proxied to the Flask server on :5001.
 export default defineConfig({
   plugins: [react()],
   base: "./",

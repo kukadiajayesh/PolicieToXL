@@ -47,7 +47,7 @@ try:
     hiddenimports += collect_submodules("pystray")
 except Exception:
     pass
-hiddenimports += ["tray", "folder_watch", "gemini_usage"]
+hiddenimports += ["tray", "folder_watch", "gemini_usage", "native", "config_store", "doc_preview"]
 
 # openpyxl + pandas writer engine
 hiddenimports += ["openpyxl", "openpyxl.cell._writer"]
