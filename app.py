@@ -101,7 +101,6 @@ COLUMNS = [
     "Reg Number",
     "Vehicle No",
     "Type of Insurance",
-    "Premium (Without GST)",
     "Premium",
     "Date Start",
     "End Date",
@@ -453,6 +452,18 @@ def api_gemini_status():
     return jsonify(status)
 
 
+@app.route("/api/gemini/usage", methods=["GET"])
+def api_gemini_usage():
+    """This app's per-model Gemini usage plus limits learned from 429s.
+
+    ?models=a,b limits the response to those models; otherwise every model
+    with usage or a known limit today.
+    """
+    import gemini_usage
+    names = [m for m in (request.args.get("models") or "").split(",") if m]
+    return jsonify(gemini_usage.snapshot(names) if names else gemini_usage.snapshot_all())
+
+
 @app.route("/api/gemini/key", methods=["GET", "POST", "DELETE"])
 def api_gemini_key():
     """Manage the locally stored Gemini API key (settings UI).
@@ -716,13 +727,76 @@ def shutdown():
     only way to stop it short of killing the process — the UI's Quit button
     calls this.
     """
-    def _stop():
-        time.sleep(0.3)  # let the response above reach the browser first
-        shutil.rmtree(_DOC_DIR, ignore_errors=True)  # atexit won't run under os._exit
-        os._exit(0)
-
-    threading.Thread(target=_stop, daemon=True).start()
+    threading.Thread(target=_stop_server, args=(0.3,), daemon=True).start()
     return jsonify({"ok": True})
+
+
+def _stop_server(delay: float = 0.0) -> None:
+    time.sleep(delay)  # let a pending response reach the browser first
+    shutil.rmtree(_DOC_DIR, ignore_errors=True)  # atexit won't run under os._exit
+    os._exit(0)
+
+
+# ── Auto-quit when the last browser tab closes ──────────────────────────────
+# Each open tab sends a heartbeat with its own id every few seconds and a
+# "closing" beacon on pagehide. When the last known tab says it's closing, the
+# server quits after a short grace period — long enough for a page reload to
+# check back in. A tab that vanishes without the beacon (browser crash/kill) is
+# dropped once its heartbeats stop; the timeout is generous because browsers
+# throttle timers in background tabs to about once a minute.
+_TAB_CLOSE_GRACE = 8.0      # seconds after the last tab's close beacon
+_TAB_STALE_AFTER = 180.0    # seconds without a heartbeat → tab presumed gone
+_tabs: dict[str, float] = {}  # tab id → last heartbeat time
+_tabs_lock = threading.Lock()
+_last_close_at: float | None = None
+_tab_watch_started = False
+
+
+def _tab_id() -> str:
+    data = request.get_json(force=True, silent=True) or {}
+    return str(data.get("tab") or "")[:64]
+
+
+def _watch_tabs() -> None:
+    global _last_close_at
+    while True:
+        time.sleep(1.0)
+        now = time.time()
+        with _tabs_lock:
+            for tid, seen in list(_tabs.items()):
+                if now - seen > _TAB_STALE_AFTER:
+                    del _tabs[tid]
+                    _last_close_at = _last_close_at or now
+            if _tabs or _last_close_at is None or now - _last_close_at < _TAB_CLOSE_GRACE:
+                continue
+        logger.info("Last browser tab closed — stopping the server.")
+        _stop_server()
+
+
+@app.route("/api/heartbeat", methods=["POST"])
+def heartbeat():
+    """A tab is open. The first heartbeat arms auto-quit."""
+    global _last_close_at, _tab_watch_started
+    tid = _tab_id()
+    if tid:
+        with _tabs_lock:
+            _tabs[tid] = time.time()
+            _last_close_at = None
+            if not _tab_watch_started:
+                _tab_watch_started = True
+                threading.Thread(target=_watch_tabs, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/tab_closed", methods=["POST"])
+def tab_closed():
+    """A tab is closing or reloading (sent via navigator.sendBeacon)."""
+    global _last_close_at
+    tid = _tab_id()
+    with _tabs_lock:
+        if _tabs.pop(tid, None) is not None and not _tabs:
+            _last_close_at = time.time()
+    return ("", 204)
 
 
 @app.route("/api/pick_output", methods=["POST"])
