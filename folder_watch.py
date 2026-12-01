@@ -42,12 +42,14 @@ def _is_retryable(msg: str) -> bool:
 
 
 class FolderWatcher:
-    def __init__(self, extract_fn, models_fn, config_read, config_write):
+    def __init__(self, extract_fn, models_fn, config_read, config_write, notify_fn=None):
         """
         extract_fn(path, model) -> row dict (raises RuntimeError on failure)
         models_fn() -> model names to fall back through, best first
         config_read() -> dict, config_write(key, value) -> None  (persistence)
+        notify_fn(title, message) -> None  (desktop notifications; optional)
         """
+        self._notify = notify_fn or (lambda title, message: None)
         self._extract = extract_fn
         self._models = models_fn
         self._cfg_read = config_read
@@ -165,13 +167,37 @@ class FolderWatcher:
         with self._lock:
             self._queue_size = len(todo)
             self._last_error = "" if not self._pending_rows else self._last_error
+        if not todo:
+            return
+        names = [os.path.basename(p) for p in todo]
+        self._notify(
+            "New PDF found" if len(todo) == 1 else f"{len(todo)} new PDFs found",
+            f"Processing {names[0]}" if len(todo) == 1 else f"Processing {names[0]} and {len(todo) - 1} more",
+        )
+        with self._lock:
+            failed_before = set(self._failed)
+        done = 0
         for path in todo:
             if not self.settings()["enabled"]:
                 break
+            before = self._processed_session
             if not self._process(path, excel, s):
+                self._notify("Paused — rate limit", "Every Gemini model is rate-limited. Retrying in a minute.")
                 break  # rate-limited on every model: pause, keep the rest queued
+            done += self._processed_session - before
             with self._lock:
                 self._queue_size = max(0, self._queue_size - 1)
+        with self._lock:
+            failed = [n for n in self._failed if n not in failed_before and n in names]
+        book = os.path.basename(excel)
+        if done or failed:
+            if done == 1 and not failed and len(todo) == 1:
+                msg = f"{names[0]} added to {book}"
+            else:
+                msg = f"{done} PDF{'s' if done != 1 else ''} added to {book}"
+                if failed:
+                    msg += f" · {len(failed)} failed"
+            self._notify("Finished" if not failed else "Finished with errors", msg)
 
     def _ready_files(self, folder: str, excel: str) -> list[str]:
         """New PDFs that have finished copying and aren't in the workbook yet."""

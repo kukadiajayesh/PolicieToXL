@@ -750,6 +750,7 @@ _watcher = FolderWatcher(
     models_fn=lambda: list(_usable_models),
     config_read=_config_read,
     config_write=_config_write_key,
+    notify_fn=lambda title, message: __import__("tray").notify(title, message),
 )
 
 
@@ -952,8 +953,19 @@ def _open_browser_when_ready(url: str, host: str, port: int, timeout: float = 15
         time.sleep(0.2)
 
 
+def _serve(host: str, port: int) -> None:
+    try:
+        app.run(host=host, port=port, threaded=True, debug=False, use_reloader=False)
+    except OSError as e:
+        print(f"Could not start on {host}:{port} ({e}). Is the app already running?")
+        os._exit(1)
+
+
 if __name__ == "__main__":
+    import signal
     import webbrowser
+    import tray
+
     host, port = "127.0.0.1", 5001
     url = f"http://{host}:{port}"
 
@@ -965,12 +977,20 @@ if __name__ == "__main__":
 
     _watcher.start()  # resumes watching if it was on last time
     print(f"Insurance PDF extractor running at {url}")
-    print("Opening in your default browser. (Ctrl+C here to stop the server)")
+    print("Opening in your default browser. (Ctrl+C here, or Quit in the tray menu, to stop)")
     threading.Thread(
         target=_open_browser_when_ready, args=(url, host, port), daemon=True
     ).start()
-    try:
-        app.run(host=host, port=port, threaded=True, debug=False, use_reloader=False)
-    except OSError as e:
-        print(f"Could not start on {host}:{port} ({e}). Is the app already running?")
-        sys.exit(1)
+
+    # The tray icon needs the main thread (AppKit on macOS), so Flask serves
+    # from a background thread. Ctrl+C must still stop the app even while a
+    # native run loop owns the main thread, hence the default SIGINT action.
+    server = threading.Thread(target=_serve, args=(host, port), name="http", daemon=True)
+    server.start()
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    shown = tray.run_tray(
+        url, _watcher, os.path.join(ASSETS_DIR, "icon.png"),
+        on_quit=_stop_server, open_with_os=_open_with_os,
+    )
+    if not shown:
+        server.join()  # no tray on this desktop — run until killed
