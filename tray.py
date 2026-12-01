@@ -26,23 +26,12 @@ import sys
 import threading
 import time
 
+from native import system_env
+
 logger = logging.getLogger(__name__)
 
 APP_NAME = "Insurance Policy Extractor"
 _icon = None  # the live pystray.Icon, used for notifications on Windows/Linux
-
-
-def _system_env() -> dict:
-    """Environment for system tools: a frozen Linux build's LD_LIBRARY_PATH
-    points at bundled libs that break binaries like notify-send."""
-    env = dict(os.environ)
-    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
-        orig = env.get("LD_LIBRARY_PATH_ORIG")
-        if orig is not None:
-            env["LD_LIBRARY_PATH"] = orig
-        else:
-            env.pop("LD_LIBRARY_PATH", None)
-    return env
 
 
 # ── notifications ───────────────────────────────────────────────────────────
@@ -60,7 +49,7 @@ def notify(title: str, message: str) -> None:
         if sys.platform.startswith("linux") and shutil.which("notify-send"):
             subprocess.Popen(
                 ["notify-send", "--app-name", APP_NAME, title, message],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_system_env(),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=system_env(),
             )
             return
         if _icon is not None and getattr(_icon, "HAS_NOTIFICATION", False):

@@ -36,9 +36,9 @@ def default_excel_path(folder: str) -> str:
     return os.path.join(folder, "Extracted Policies.xlsx")
 
 
-def _is_retryable(msg: str) -> bool:
-    m = msg.lower()
-    return any(x in m for x in ("rate limit", "quota", "429", "exhausted", "unknown gemini model"))
+def _is_retryable(exc: BaseException) -> bool:
+    """Another model / a later attempt may succeed (see extract_policies.GeminiError)."""
+    return bool(getattr(exc, "retryable", False))
 
 
 class FolderWatcher:
@@ -55,6 +55,7 @@ class FolderWatcher:
         self._cfg_read = config_read
         self._cfg_write = config_write
         self._lock = threading.Lock()
+        self._flush_lock = threading.Lock()  # one workbook writer at a time (watcher vs. quit)
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._seen: dict[str, tuple[int, float, float]] = {}  # path → (size, mtime, first seen unchanged)
@@ -204,12 +205,19 @@ class FolderWatcher:
         done = self._done_names(excel)
         now = time.time()
         ready = []
+        present = set()
         for entry in sorted(os.scandir(folder), key=lambda e: e.name.lower()):
-            if not entry.is_file() or not entry.name.lower().endswith(".pdf"):
+            if not entry.name.lower().endswith(".pdf") or entry.name.startswith((".", "~$")):
                 continue
-            if entry.name in done or entry.name.startswith((".", "~$")):
+            try:
+                if not entry.is_file():
+                    continue
+                st = entry.stat()
+            except OSError:
+                continue  # deleted/renamed between listing and stat
+            present.add(entry.path)
+            if entry.name in done:
                 continue
-            st = entry.stat()
             failed = self._failed.get(entry.name)
             if failed and failed[0] == st.st_mtime:
                 continue  # failed before and unchanged since — wait for "Retry failed"
@@ -219,21 +227,24 @@ class FolderWatcher:
                 continue
             if now - prev[2] >= _SETTLE_SECONDS and now - st.st_mtime >= _SETTLE_SECONDS:
                 ready.append(entry.path)
+        # Forget files that have left the folder so this map can't grow forever.
+        for gone in [p for p in self._seen if p not in present]:
+            del self._seen[gone]
         return ready
 
     def _process(self, path: str, excel: str, s: dict) -> bool:
         name = os.path.basename(path)
         models = [m for m in [s["model"], *self._models()] if m]
         models = list(dict.fromkeys(models)) or [""]
-        last_err = ""
+        last_err, retryable = "", False
         for model in models:
             with self._lock:
                 self._current, self._current_model = name, model or "default"
             try:
                 row = self._extract(path, model)
             except Exception as e:  # noqa: BLE001
-                last_err = str(e)
-                if _is_retryable(last_err):
+                last_err, retryable = str(e), _is_retryable(e)
+                if retryable:
                     continue
                 break
             else:
@@ -247,7 +258,7 @@ class FolderWatcher:
 
         with self._lock:
             self._current = self._current_model = None
-        if _is_retryable(last_err):
+        if retryable:
             with self._lock:
                 self._paused_until = time.time() + _RATE_LIMIT_PAUSE
                 self._last_error = "All models are rate-limited — pausing for a minute."
@@ -298,7 +309,19 @@ class FolderWatcher:
             self._pending_rows.append((sheet, clean))
         self._flush_pending(excel, column_order)
 
+    def flush(self) -> int:
+        """Try to save rows still waiting for the workbook. Returns how many remain."""
+        s = self.settings()
+        if s["excel"]:
+            self._flush_pending(os.path.expanduser(s["excel"]), s["column_order"])
+        with self._lock:
+            return len(self._pending_rows)
+
     def _flush_pending(self, excel: str, column_order: dict) -> None:
+        with self._flush_lock:
+            self._flush_pending_locked(excel, column_order)
+
+    def _flush_pending_locked(self, excel: str, column_order: dict) -> None:
         with self._lock:
             rows = list(self._pending_rows)
         if not rows:
@@ -326,6 +349,12 @@ class FolderWatcher:
                     for i, col in enumerate(header, 1):
                         ws.cell(row=1, column=i, value=col)
                 ws.append([row.get(col, "") if col else "" for col in header])
+                # Extracted values come from untrusted PDFs: a value starting
+                # with "=" must stay text, or openpyxl writes it as a live
+                # formula (=HYPERLINK(...), DDE payloads, ...).
+                for cell in ws[ws.max_row]:
+                    if isinstance(cell.value, str) and cell.value.startswith("="):
+                        cell.data_type = "s"
             tmp = excel + ".tmp.xlsx"
             try:
                 wb.save(tmp)

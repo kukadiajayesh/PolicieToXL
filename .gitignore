@@ -36,3 +36,6 @@ Thumbs.db
 
 # Local git worktrees (e.g. Claude Code worktrees)
 .claude/worktrees/
+
+# Vite writes these next to its config while bundling it
+frontend/vite.config.js.timestamp-*.mjs

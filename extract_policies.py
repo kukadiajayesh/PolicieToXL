@@ -27,7 +27,6 @@ import threading
 
 import gemini_usage
 import pdfplumber
-import pandas as pd
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +54,23 @@ def _env_int(name: str, default: int) -> int:
 
 # Below this many characters we consider the text layer "poor" and try vision.
 _MIN_TEXT_CHARS = 200
+
+DEFAULT_MODEL = "gemini-2.5-flash"
+
+
+class GeminiError(RuntimeError):
+    """A Gemini call failed. ``retryable`` means another model (or the same one
+    a little later) may well succeed: rate limits, unknown/retired models,
+    overloaded servers and timeouts. Callers fall back through models on it
+    instead of string-matching error messages."""
+
+    def __init__(self, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+def is_retryable(exc: BaseException) -> bool:
+    return bool(getattr(exc, "retryable", False))
 
 # ── Gemini (Google AI) ──────────────────────────────────────────────────────
 # Needs an API key (GEMINI_API_KEY / GOOGLE_API_KEY env var, or one saved from
@@ -154,7 +170,7 @@ _LLM_FIELDS = (
 def _parse_llm_json(raw: str) -> dict:
     """Best-effort parse of an LLM response into a dict.
 
-    Even with ``"format": "json"`` a model can wrap its answer in markdown fences
+    Even with a JSON response MIME type a model can wrap its answer in markdown fences
     or add stray prose, so we strip fences and fall back to the first ``{...}``
     block. Returns ``{}`` (never raises) when nothing parseable is found, and
     drops any non-object payload (lists, strings, numbers).
@@ -246,8 +262,8 @@ def read_document(pdf_path: str, want_words: bool = True) -> tuple[str, list[lis
 
     The expensive step in pdfplumber is the per-page pdfminer layout parse.
     Extracting the text and the word boxes from the same open document does
-    that parse once, where separate read_text() + locate_fields() calls used
-    to do it twice — roughly halving the time to process each PDF.
+    that parse once, where separate text + locate_fields() passes would do it
+    twice — roughly halving the time to process each PDF.
     """
     chunks: list[str] = []
     pages_words: list[list[dict]] = []
@@ -269,11 +285,6 @@ def read_document(pdf_path: str, want_words: bool = True) -> tuple[str, list[lis
         ) from exc
     # collapse whitespace so regexes are easier to write
     return re.sub(r"[ \t]+", " ", "\n".join(chunks)), pages_words
-
-
-def read_text(pdf_path: str) -> str:
-    """Extract the full text layer from a PDF."""
-    return read_document(pdf_path, want_words=False)[0]
 
 
 def _gemini_generate(parts: list[dict], model: str, api_key: str, timeout: int = _GEMINI_TIMEOUT) -> dict:
@@ -301,9 +312,9 @@ def _gemini_generate(parts: list[dict], model: str, api_key: str, timeout: int =
         )
         r.raise_for_status()
     except _requests.exceptions.ConnectionError:
-        raise RuntimeError("Cannot reach the Gemini API. Check your internet connection.")
+        raise GeminiError("Cannot reach the Gemini API. Check your internet connection.")
     except _requests.exceptions.Timeout:
-        raise RuntimeError(f"Gemini did not respond within {timeout}s.")
+        raise GeminiError(f"Gemini did not respond within {timeout}s.", retryable=True)
     except _requests.exceptions.HTTPError as exc:
         detail = ""
         try:
@@ -311,9 +322,9 @@ def _gemini_generate(parts: list[dict], model: str, api_key: str, timeout: int =
         except (ValueError, AttributeError):
             detail = (r.text or "").strip()[:200]
         if r.status_code in (401, 403):
-            raise RuntimeError(f"Gemini rejected the API key: {detail or exc}")
+            raise GeminiError(f"Gemini rejected the API key: {detail or exc}")
         if r.status_code == 404:
-            raise RuntimeError(f"Unknown Gemini model '{model}': {detail or exc}")
+            raise GeminiError(f"Unknown Gemini model '{model}': {detail or exc}", retryable=True)
         if r.status_code == 429:
             try:
                 hit = gemini_usage.record_rate_limit(model, r.json())
@@ -322,12 +333,20 @@ def _gemini_generate(parts: list[dict], model: str, api_key: str, timeout: int =
             names = {"rpm": "requests/minute", "rpd": "requests/day",
                      "tpm": "input tokens/minute", "tpd": "input tokens/day"}
             which = ", ".join(f"{h['limit']:,} {names[h['kind']]}" for h in hit)
-            raise RuntimeError(
-                f"Gemini rate limit hit{f' ({which})' if which else ''} — wait a moment and retry: {detail or exc}"
+            raise GeminiError(
+                f"Gemini rate limit hit{f' ({which})' if which else ''} — wait a moment and retry: {detail or exc}",
+                retryable=True,
             )
-        raise RuntimeError(f"Gemini request failed: {detail or exc}")
+        if r.status_code >= 500:
+            # "The model is overloaded" (503) and friends are transient and
+            # per-model: another model usually answers fine.
+            raise GeminiError(
+                f"Gemini is temporarily unavailable (HTTP {r.status_code}): {detail or exc}",
+                retryable=True,
+            )
+        raise GeminiError(f"Gemini request failed: {detail or exc}")
     except _requests.exceptions.RequestException as exc:
-        raise RuntimeError(f"Gemini request failed: {exc}")
+        raise GeminiError(f"Gemini request failed: {exc}")
 
     try:
         body = r.json()
@@ -382,6 +401,25 @@ def extract_fields_gemini_vision(pdf_path: str, model: str, api_key: str) -> dic
         )
         logger.info("=== Gemini vision: %d page image(s) -> %s ===", len(images), model)
     return _gemini_generate(parts, model, api_key)
+
+
+def extract_fields(pdf_path: str, text: str, model: str, api_key: str) -> dict:
+    """Extract one document's fields, choosing text or vision input.
+
+    Gemini models are all multimodal, so route on the text layer alone: a good
+    text layer goes as a (cheap, fast) text prompt; a poor/scanned layer — or a
+    text prompt that found nothing — sends the PDF itself.
+    """
+    model = model or DEFAULT_MODEL
+    if not _is_text_poor(text):
+        row = extract_fields_gemini(text, model, api_key)
+        if any(row.get(k) for k in _LLM_FIELDS):
+            return row
+        logger.warning(
+            "Gemini text extraction found no fields for %s; retrying with the PDF itself",
+            os.path.basename(pdf_path),
+        )
+    return extract_fields_gemini_vision(pdf_path, model, api_key)
 
 
 # Google's models endpoint still lists retired generations (e.g. gemini-2.0-*
@@ -518,9 +556,6 @@ def gemini_status(api_key: str) -> dict:
         return {"ok": False, "error": str(exc)}
 
 
-
-
-
 def _norm_token(s: str) -> str:
     """Lowercase and strip everything but alphanumerics (for fuzzy matching)."""
     return re.sub(r"[^a-z0-9]", "", str(s).lower())
@@ -622,11 +657,8 @@ def main():
     rows = []
     for path in pdfs:
         try:
-            text, _ = read_document(path)
-            if not _is_text_poor(text):
-                data = extract_fields_gemini(text, "gemini-2.5-flash", key)
-            else:
-                data = extract_fields_gemini_vision(path, "gemini-2.5-flash", key)
+            text, _ = read_document(path, want_words=False)
+            data = extract_fields(path, text, DEFAULT_MODEL, key)
             data["Source File"] = os.path.basename(path)
             rows.append(data)
             print(f"OK  {os.path.basename(path)}")
@@ -636,6 +668,8 @@ def main():
     if not rows:
         print("No rows extracted; nothing to write.")
         sys.exit(1)
+
+    import pandas as pd  # CLI only — keeps the server's startup lean
 
     df = pd.DataFrame(rows)
     try:

@@ -40,12 +40,13 @@ def _load() -> None:
         return
     try:
         with open(_PATH, encoding="utf-8") as f:
-            _state = json.load(f)
+            loaded = json.load(f)
     except (OSError, ValueError):
-        _state = {}
-    _state.setdefault("models", {})
-    _state.setdefault("limits", {})
-    _state.setdefault("retry_until", {})
+        loaded = {}
+    _state = loaded if isinstance(loaded, dict) else {}
+    for k in ("models", "limits", "retry_until"):
+        if not isinstance(_state.get(k), dict):
+            _state[k] = {}
     _state.setdefault("day", _pacific_day())
 
 
@@ -66,13 +67,20 @@ def _save() -> None:
         pass  # usage display is best-effort; never break extraction over it
 
 
+def _trim(q: collections.deque, now: float) -> None:
+    while q and now - q[0][0] > 60:
+        q.popleft()
+
+
 def record(model: str, input_tokens: int) -> None:
     """Count one successful request to `model`."""
     now = time.time()
     with _lock:
         _load()
         _roll_day()
-        _minute[model].append((now, int(input_tokens or 0)))
+        q = _minute[model]
+        _trim(q, now)  # keep only the last minute, even if no one reads it
+        q.append((now, int(input_tokens or 0)))
         day = _state["models"].setdefault(model, {"rpd": 0, "tpd": 0})
         day["rpd"] += 1
         day["tpd"] += int(input_tokens or 0)
@@ -128,9 +136,8 @@ def snapshot(models: list[str]) -> dict:
         _load()
         _roll_day()
         for m in models:
-            q = _minute[m]
-            while q and now - q[0][0] > 60:
-                q.popleft()
+            q = _minute.get(m) or collections.deque()
+            _trim(q, now)
             day = _state["models"].get(m, {})
             until = _state["retry_until"].get(m, 0)
             out[m] = {

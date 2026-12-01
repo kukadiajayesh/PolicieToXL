@@ -120,6 +120,22 @@ function formatDate(val) {
   return `${dd}/${mm}/${yy}`;
 }
 
+// The value a cell shows — used by the table and by Copy, so what's copied
+// matches what's on screen.
+function displayValue(col, raw) {
+  if (raw == null) return "";
+  if (AMOUNT_COLS.has(col)) return formatAmount(raw);
+  if (DATE_COLS.has(col)) return formatDate(raw);
+  if (CAMEL_COLS.has(col)) return toTitleCase(raw);
+  if (col === "Policy No.") return formatPolicyNo(raw);
+  return raw;
+}
+
+// Row as stored in task history: internal "_" fields dropped, except the
+// stable row id that lets later edits find it again.
+const historyRow = (row) =>
+  Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith("_") || k === "_rid"));
+
 const INSURANCE_COLUMNS = [
   "Party Name",
   "Insurance Company",
@@ -160,14 +176,66 @@ const STATUS = {
   error: { label: "Error", cls: "badge error" },
 };
 
-let _id = 0;
+// Seeded from the clock so ids never repeat across page loads: task ids are
+// persisted in localStorage history, and a counter restarting at 1 would make
+// a new task share its id with an old one (results folded into both entries).
+let _id = Date.now();
 const uid = () => ++_id;
+
+// localStorage writes can throw (quota exceeded, storage disabled). An
+// uncaught throw inside an effect would unmount the whole app.
+const saveLocal = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// fetch + JSON parse with useful failures: a network error keeps the classic
+// "could not reach" message, while a non-JSON body says to restart the app
+// (an outdated backend) instead of pretending the server is down.
+const fetchJson = async (url, opts) => {
+  let res;
+  try {
+    res = await fetch(url, opts);
+  } catch {
+    throw new Error("Could not reach the server — is the app still running?");
+  }
+  try {
+    return { res, data: await res.json() };
+  } catch {
+    throw new Error(
+      `Unexpected server response (HTTP ${res.status}) — the backend looks ` +
+      "outdated; restart the app to load the latest code."
+    );
+  }
+};
+
+const postJson = (url, body) =>
+  fetchJson(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+// Clipboard rows as tab-separated values: that's what Excel and Google Sheets
+// split into columns on paste (comma-separated text lands in one column).
+const tsvField = (value) => {
+  const s = String(value ?? "");
+  return /[\t"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const rowsToTsv = (rows, cols) =>
+  rows.map((row) => cols.map((c) => tsvField(displayValue(c, row[c]))).join("\t")).join("\n") + "\n";
 
 const HISTORY_LIMIT = 300;
 
 // Default model pick when none is selected yet: recommended one, else first.
 const pickDefaultModel = (models) =>
   models?.find((m) => m.recommended)?.name || models?.[0]?.name || "";
+
+const HOST_ONLY_TIP = "Only available on the computer running the app";
 
 const THEME_ORDER = ["system", "light", "dark"];
 const THEME_META = {
@@ -214,7 +282,7 @@ export default function App() {
   const [colOrder, setColOrder] = useState(() => {
     try { return JSON.parse(localStorage.getItem("pdfxl_col_order") || "{}"); } catch { return {}; }
   });
-  useEffect(() => { localStorage.setItem("pdfxl_col_order", JSON.stringify(colOrder)); }, [colOrder]);
+  useEffect(() => { saveLocal("pdfxl_col_order", JSON.stringify(colOrder)); }, [colOrder]);
   const baseColumns = activeType === "Vehicle Fitness" ? FITNESS_COLUMNS : INSURANCE_COLUMNS;
   const savedOrder = (colOrder[activeType] || []).filter((c) => baseColumns.includes(c));
   const currentColumns = [...savedOrder, ...baseColumns.filter((c) => !savedOrder.includes(c))];
@@ -325,6 +393,17 @@ export default function App() {
   const [geminiKeyError, setGeminiKeyError] = useState("");
   const [logs, setLogs] = useState([]);
   const [devMode, setDevMode] = useState(false);
+  // Opened through a tunnel (ngrok) rather than on the computer running the app:
+  // desktop actions (Browse, Open) and remote-access settings are host-only.
+  const [remoteMode, setRemoteMode] = useState(false);
+  const [remotePwSet, setRemotePwSet] = useState(null);
+  const [remotePwShow, setRemotePwShow] = useState(false);
+  // Developer mode: reveals the advanced Settings sections. Toggled by
+  // tapping the Settings title 5 times in quick succession.
+  const [devOptions, setDevOptions] = useState(() => localStorage.getItem("pdfxl_dev_options") === "1");
+  const settingsTaps = useRef({ n: 0, t: 0 });
+  const [remotePwInput, setRemotePwInput] = useState("");
+  const [remotePwError, setRemotePwError] = useState("");
   const [taskHistory, setTaskHistory] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("pdfxl_task_history") || "[]");
@@ -348,19 +427,47 @@ export default function App() {
   const [docModal, setDocModal] = useState(null); // {rowIdx, page, pages, edits}
   const fileInput = useRef(null);
   const folderInput = useRef(null);
-  const logsEndRef = useRef(null);
   const hoverTimer = useRef(null);
+  const toastTimer = useRef(null);
+  const logBodyRef = useRef(null);
+  // Latest queue, for async workers that must see removals made mid-run.
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
 
   useEffect(() => {
-    localStorage.setItem("concurrency", String(concurrency));
+    saveLocal("concurrency", String(concurrency));
   }, [concurrency]);
 
+  // History can outgrow the ~5 MB localStorage quota; drop the oldest tasks
+  // from what's persisted until it fits rather than failing every save.
+  // Debounced: cell edits change history on every keystroke.
   useEffect(() => {
-    localStorage.setItem("pdfxl_task_history", JSON.stringify(taskHistory));
+    const t = setTimeout(() => {
+      for (let h = taskHistory; h.length; h = h.slice(Math.ceil(h.length / 4))) {
+        if (saveLocal("pdfxl_task_history", JSON.stringify(h))) return;
+      }
+      saveLocal("pdfxl_task_history", "[]");
+    }, 400);
+    return () => clearTimeout(t);
   }, [taskHistory]);
 
+  // Write a table edit back to the row's saved task: merge `patch` into it,
+  // or remove the row when patch is null. Rows are matched by their _rid.
+  const patchHistoryRow = (row, patch) => {
+    if (!row?._taskId || row._rid == null) return;
+    setTaskHistory((h) =>
+      h.map((t) => {
+        if (t.id !== row._taskId || !Array.isArray(t.rows)) return t;
+        const rows = patch
+          ? t.rows.map((r) => (r._rid === row._rid ? { ...r, ...historyRow(patch) } : r))
+          : t.rows.filter((r) => r._rid !== row._rid);
+        return { ...t, rows };
+      })
+    );
+  };
+
   useEffect(() => {
-    localStorage.setItem("theme", theme);
+    saveLocal("theme", theme);
     const mql = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       const resolved =
@@ -386,30 +493,9 @@ export default function App() {
   useEffect(() => {
     fetch("/api/app-info")
       .then((res) => res.json())
-      .then((data) => setDevMode(!!data.dev))
+      .then((data) => { setDevMode(!!data.dev); setRemoteMode(!!data.remote); })
       .catch(() => {}); // stay hidden (production-safe default) on any failure
   }, []);
-
-  // fetch + JSON parse with useful failures: a network error keeps the classic
-  // "could not reach" message, while a non-JSON body (e.g. the HTML 404/405 an
-  // outdated backend returns for routes it doesn't know) says to restart the
-  // app instead of pretending the server is down.
-  const fetchJson = async (url, opts) => {
-    let res;
-    try {
-      res = await fetch(url, opts);
-    } catch {
-      throw new Error("Could not reach the server — is the app still running?");
-    }
-    try {
-      return { res, data: await res.json() };
-    } catch {
-      throw new Error(
-        `Unexpected server response (HTTP ${res.status}) — the backend looks ` +
-        "outdated; restart the app to load the latest code."
-      );
-    }
-  };
 
   // ── Auto-extract from a watched folder (runs on the server) ─────────────
   const [watch, setWatch] = useState(null);
@@ -445,13 +531,11 @@ export default function App() {
   const updateWatch = async (changes) => {
     setWatchBusy(true);
     try {
-      const { res, data } = await fetchJson("/api/watch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(changes),
-      });
+      const { res, data } = await postJson("/api/watch", changes);
       if (!res.ok) throw new Error(data.error || "Could not update folder watch");
-      applyWatch(data, true);
+      // Only re-sync the path fields when this call changed a path — a model or
+      // column-order sync must not overwrite text the user is typing.
+      applyWatch(data, "folder" in changes || "excel" in changes);
       return true;
     } catch (err) {
       flash(err.message, "error");
@@ -468,11 +552,7 @@ export default function App() {
     if (pickingKind) return;
     setPickingKind(kind);
     try {
-      const { res, data } = await fetchJson("/api/watch/pick", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind }),
-      });
+      const { res, data } = await postJson("/api/watch/pick", { kind });
       if (!res.ok) throw new Error(data.error || "Picker failed");
       if (data.path) await updateWatch(kind === "folder" ? { folder: data.path } : { excel: data.path });
     } catch (err) {
@@ -491,12 +571,8 @@ export default function App() {
 
   const openWatchTarget = async (what) => {
     try {
-      const { res, data } = await fetchJson("/api/watch/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ what }),
-      });
-      if (!res.ok) throw new Error(data.error);
+      const { res, data } = await postJson("/api/watch/open", { what });
+      if (!res.ok) throw new Error(data.error || "Could not open it");
     } catch (err) {
       flash(err.message, "error");
     }
@@ -556,11 +632,13 @@ export default function App() {
     return () => clearInterval(t);
   }, [usageOpen, geminiModels]);
 
-  const checkGemini = async () => {
+  // refresh=true bypasses the server's cached model list (each fresh probe
+  // spends one request per model against the daily quota).
+  const checkGemini = async (refresh = false) => {
     setGeminiStatus("checking");
     setGeminiError("");
     try {
-      const { data } = await fetchJson("/api/gemini/status");
+      const { data } = await fetchJson("/api/gemini/status" + (refresh ? "?refresh=1" : ""));
       applyGeminiStatus(data);
     } catch (err) {
       setGeminiError(err.message);
@@ -572,12 +650,52 @@ export default function App() {
     setSettingsOpen(true);
     setGeminiKeyError("");
     setGeminiKeyInput("");
+    setRemotePwInput("");
+    setRemotePwShow(false);
+    setRemotePwError("");
     try {
       const { data } = await fetchJson("/api/gemini/key");
       setGeminiKeyInfo(data);
     } catch (err) {
       setGeminiKeyInfo(null);
       setGeminiKeyError(err.message);
+    }
+    if (!remoteMode) {
+      try {
+        const { res, data } = await fetchJson("/api/remote-password");
+        // The generated password (if still in use) is pre-filled, ready to Save.
+        if (res.ok) { setRemotePwSet(!!data.set); setRemotePwInput(data.generated || ""); }
+      } catch {
+        setRemotePwSet(null);
+      }
+    }
+  };
+
+  const tapSettingsTitle = () => {
+    const now = Date.now();
+    const taps = settingsTaps.current;
+    taps.n = now - taps.t < 1500 ? taps.n + 1 : 1;
+    taps.t = now;
+    if (taps.n < 5) return;
+    taps.n = 0;
+    const on = !devOptions;
+    setDevOptions(on);
+    saveLocal("pdfxl_dev_options", on ? "1" : "0");
+    flash(on ? "Developer mode on." : "Developer mode off.", "info");
+  };
+
+  const updateRemotePassword = async (password) => {
+    setRemotePwError("");
+    try {
+      const { res, data } = password == null
+        ? await fetchJson("/api/remote-password", { method: "DELETE" })
+        : await postJson("/api/remote-password", { password });
+      if (!res.ok) throw new Error(data.error || "Could not update the password");
+      setRemotePwSet(!!data.set);
+      if (!data.set) setRemotePwInput("");
+      flash(data.set ? "Remote-access password saved." : "Remote access turned off.", "info");
+    } catch (err) {
+      setRemotePwError(err.message);
     }
   };
 
@@ -628,26 +746,34 @@ export default function App() {
   };
 
 
-  // SSE log stream
+  // SSE log stream — dev builds only. Every line re-renders the whole app, so
+  // don't subscribe when the panel isn't shown.
   useEffect(() => {
+    if (!devMode) return;
     const es = new EventSource("/api/logs");
     es.onmessage = (e) => {
-      setLogs((l) => [...l.slice(-499), e.data]);
+      setLogs((l) => [...l.slice(-99), e.data]);
     };
     return () => es.close();
-  }, []);
+  }, [devMode]);
 
-  // Keep the newest line in view
+  // Keep the newest line in view by scrolling the panel itself —
+  // scrollIntoView would also scroll the page down to the panel on every line.
   useEffect(() => {
-    logsEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const el = logBodyRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [logs]);
 
-  // Re-probe Gemini only after a transient error — "no-key" means the user
-  // hasn't configured one yet, so retrying would just hammer the server.
+  // Re-probe Gemini after an error ("no-key" waits for the user), backing off
+  // 10 s → 5 min. Retrying immediately looped forever on a bad key or while
+  // offline: each failure set "error", which fired this effect again.
+  const geminiRetries = useRef(0);
   useEffect(() => {
-    if (geminiStatus === "error") {
-      checkGemini();
-    }
+    if (geminiStatus === "ok") geminiRetries.current = 0;
+    if (geminiStatus !== "error") return;
+    const delay = Math.min(300000, 10000 * 2 ** geminiRetries.current++);
+    const t = setTimeout(() => checkGemini(), delay);
+    return () => clearTimeout(t);
   }, [geminiStatus]);
 
   // If user changes the model, retry any failed items
@@ -677,7 +803,9 @@ export default function App() {
 
   const flash = (msg, kind = "info") => {
     setToast({ msg, kind });
-    setTimeout(() => setToast(null), 4000);
+    // Restart the timer so an older toast's timeout can't hide a newer toast early.
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
   };
 
   const addFiles = useCallback((fileList) => {
@@ -737,72 +865,40 @@ export default function App() {
   const extractOne = async (item, orderIdx) => {
     setItemStatus(item.id, "reading");
 
-    const modelsToTry = [geminiModel];
-    if (geminiModels) {
-      for (const m of geminiModels) {
-        if (m.name !== geminiModel) {
-          modelsToTry.push(m.name);
-        }
-      }
-    }
+    // Chosen model first, then the rest as fallbacks for retryable failures
+    // (rate limit, overloaded, unknown model — the server flags these).
+    const modelsToTry = [geminiModel, ...geminiModels.map((m) => m.name).filter((n) => n !== geminiModel)];
 
     let lastErr = null;
     let workedModel = null;
     let resultRow = null;
 
-    for (let i = 0; i < modelsToTry.length; i++) {
-      const model = modelsToTry[i];
+    for (const model of modelsToTry) {
       setItemStatus(item.id, "reading", null, model); // show the model in use live
+      const fd = new FormData();
+      fd.append("file", item.file, item.name);
+      if (model) fd.append("model", model);
+      let res, data;
       try {
-        let res;
-        if (item.file) {
-          const fd = new FormData();
-          fd.append("file", item.file, item.name);
-          if (model) fd.append("model", model);
-          res = await fetch("/api/extract", { method: "POST", body: fd });
-        } else {
-          res = await fetch("/api/extract", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ path: item.path, model }),
-          });
-        }
-        let data;
-        try {
-          data = await res.json();
-        } catch {
-          throw new Error(`Server error (HTTP ${res.status})`);
-        }
-        if (!res.ok) {
-          const errMsg = data.error || "Extraction failed";
-          const lower = errMsg.toLowerCase();
-          const shouldRetryNext = lower.includes("quota") || lower.includes("429") || lower.includes("exhausted") || lower.includes("rate limit") || res.status === 429 || (lower.includes("unknown") && lower.includes("model"));
-          if (shouldRetryNext && i < modelsToTry.length - 1) {
-            lastErr = new Error(errMsg);
-            continue;
-          }
-          throw new Error(errMsg);
-        }
-
-        const row = { ...data.row, _qidx: orderIdx, _qid: item.id };
-        setRows((r) =>
-          [...r.filter((x) => x._qid !== item.id), row].sort(
-            (a, b) => (a._qidx ?? 0) - (b._qidx ?? 0)
-          )
-        );
-        workedModel = model;
-        resultRow = row;
-        break; // Succeeded!
+        ({ res, data } = await fetchJson("/api/extract", { method: "POST", body: fd }));
       } catch (err) {
-        const lower = err.message.toLowerCase();
-        const shouldRetryNext = lower.includes("quota") || lower.includes("429") || lower.includes("exhausted") || lower.includes("rate limit") || (lower.includes("unknown") && lower.includes("model"));
-        if (shouldRetryNext && i < modelsToTry.length - 1) {
-          lastErr = err;
-          continue;
-        }
-        lastErr = err;
-        break; // Failed and not retryable
+        lastErr = err; // server unreachable — another model won't help
+        break;
       }
+      if (!res.ok) {
+        lastErr = new Error(data.error || "Extraction failed");
+        if (data.retryable) continue;
+        break;
+      }
+      resultRow = { ...data.row, _qidx: orderIdx, _qid: item.id, _rid: item.id, _taskId: item.taskId };
+      const row = resultRow;
+      setRows((r) =>
+        [...r.filter((x) => x._qid !== item.id), row].sort(
+          (a, b) => (a._qidx ?? 0) - (b._qidx ?? 0)
+        )
+      );
+      workedModel = model;
+      break;
     }
 
     if (workedModel) {
@@ -820,9 +916,7 @@ export default function App() {
     setTaskHistory((h) =>
       h.map((t) => {
         if (t.id !== item.taskId) return t;
-        const cleanRow = resultRow
-          ? Object.fromEntries(Object.entries(resultRow).filter(([k]) => !k.startsWith("_")))
-          : null;
+        const cleanRow = resultRow ? historyRow(resultRow) : null;
         return {
           ...t,
           rows: cleanRow ? [...t.rows, cleanRow] : t.rows,
@@ -850,6 +944,9 @@ export default function App() {
     const worker = async () => {
       while (next < targets.length) {
         const item = targets[next++];
+        // Skip files the user removed (or cleared) after this run started.
+        const live = queueRef.current.find((it) => it.id === item.id);
+        if (!live || live.status !== "pending") continue;
         await extractOne(item, order.get(item.id) ?? 0);
       }
     };
@@ -888,9 +985,14 @@ export default function App() {
   };
 
   const restoreTaskToTable = (task) => {
-    const rows = task.rows || [];
+    // Older history rows have no _rid; give them one (and save it) so edits
+    // made now can be written back to this task.
+    const rows = (task.rows || []).map((r) => (r._rid == null ? { ...r, _rid: uid() } : r));
+    if (rows.some((r, i) => r !== task.rows?.[i])) {
+      setTaskHistory((h) => h.map((t) => (t.id === task.id ? { ...t, rows } : t)));
+    }
     setQueue([]);
-    setRows(rows.map((r, i) => ({ ...r, _qidx: i })));
+    setRows(rows.map((r, i) => ({ ...r, _qidx: i, _taskId: task.id })));
     setLoadedTaskId(task.id);
     currentTaskRef.current = null;
     setHistoryOpen(false);
@@ -908,6 +1010,7 @@ export default function App() {
     setRows((r) =>
       r.map((row, i) => (i === rowIdx ? { ...row, [col]: next } : row))
     );
+    patchHistoryRow(rows[rowIdx], { [col]: next });
   };
 
   const deleteRow = (rowIdx) => {
@@ -915,16 +1018,9 @@ export default function App() {
     // auto-extract effect immediately redo it and resurrect the row.
     const qid = rows[rowIdx]?._qid;
     if (qid) setQueue((q) => q.filter((it) => it.id !== qid));
+    patchHistoryRow(rows[rowIdx], null);
     setRows((r) => r.filter((_, i) => i !== rowIdx));
   };
-
-  const csvField = (value) => {
-    const s = String(value ?? "");
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-
-  const rowsToCsv = (rowsToExport, cols) =>
-    rowsToExport.map((row) => cols.map((c) => csvField(row[c])).join(",")).join("\n") + "\n";
 
   const copyAllData = async () => {
     if (!rows.length) return flash("No results to copy.", "error");
@@ -933,7 +1029,7 @@ export default function App() {
     const visibleRows = visibleRowIdxs.map((i) => rows[i]);
     const copyCols = currentColumns.filter((c) => c !== "Source File");
     try {
-      await navigator.clipboard.writeText(rowsToCsv(visibleRows, copyCols));
+      await navigator.clipboard.writeText(rowsToTsv(visibleRows, copyCols));
       flash(`Copied ${visibleRows.length} rows to clipboard.`, "info");
     } catch {
       flash("Could not copy to clipboard.", "error");
@@ -1028,8 +1124,10 @@ export default function App() {
 
   const closeDocModal = () => setDocModal(null);
 
-  const applyDocEdits = (m) =>
+  const applyDocEdits = (m) => {
     setRows((r) => r.map((row, i) => (i === m.rowIdx ? { ...row, ...m.edits } : row)));
+    patchHistoryRow(rows[m.rowIdx], m.edits);
+  };
 
   // Step to the previous/next document, keeping any edits made on this one.
   const docModalPos = docModal ? docRowIdxs.indexOf(docModal.rowIdx) : -1;
@@ -1186,7 +1284,7 @@ export default function App() {
               {geminiStatus === "error" && (
                 <span className="ollama-err" title={geminiError}>
                   <Icon name="alert-circle" /> {geminiError || "Not reachable"}
-                  <button className="retry-btn" onClick={checkGemini}>Retry</button>
+                  <button className="retry-btn" onClick={() => checkGemini(true)}>Retry</button>
                 </span>
               )}
               {geminiStatus === "ok" && (
@@ -1354,8 +1452,8 @@ export default function App() {
               onBlur={() => watchFolderText !== (watch?.folder || "") && updateWatch({ folder: watchFolderText })}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            <button className="btn" onClick={() => pickWatchPath("folder")} disabled={!!pickingKind}><Icon name="folder" /> {pickingKind === "folder" ? "Opening…" : "Browse"}</button>
-            <button className="btn ghost" onClick={() => openWatchTarget("folder")} disabled={!watch?.folder} title="Open folder">
+            <button className="btn" onClick={() => pickWatchPath("folder")} disabled={!!pickingKind || remoteMode} title={remoteMode ? HOST_ONLY_TIP : ""}><Icon name="folder" /> {pickingKind === "folder" ? "Opening…" : "Browse"}</button>
+            <button className="btn ghost" onClick={() => openWatchTarget("folder")} disabled={!watch?.folder || remoteMode} title={remoteMode ? HOST_ONLY_TIP : "Open folder"}>
               <Icon name="external" />
             </button>
           </div>
@@ -1369,8 +1467,8 @@ export default function App() {
               onBlur={() => watchExcelText !== (watch?.excel || "") && updateWatch({ excel: watchExcelText })}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            <button className="btn" onClick={() => pickWatchPath("excel")} disabled={!!pickingKind}><Icon name="file" /> {pickingKind === "excel" ? "Opening…" : "Browse"}</button>
-            <button className="btn ghost" onClick={() => openWatchTarget("excel")} disabled={!watch?.excel} title="Open Excel file">
+            <button className="btn" onClick={() => pickWatchPath("excel")} disabled={!!pickingKind || remoteMode} title={remoteMode ? HOST_ONLY_TIP : ""}><Icon name="file" /> {pickingKind === "excel" ? "Opening…" : "Browse"}</button>
+            <button className="btn ghost" onClick={() => openWatchTarget("excel")} disabled={!watch?.excel || remoteMode} title={remoteMode ? HOST_ONLY_TIP : "Open Excel file"}>
               <Icon name="external" />
             </button>
           </div>
@@ -1483,7 +1581,7 @@ export default function App() {
               <tbody>
                 {rows.map((row, i) => (
                   rowDocType(row) !== activeType ? null :
-                  <tr key={i}>
+                  <tr key={row._qid ?? `r${i}`}>
                     <td className="rownum">{visibleRowIdxs.indexOf(i) + 1}</td>
                     {shownColumns.map((c) => {
                       const raw = row[c] ?? "";
@@ -1496,7 +1594,7 @@ export default function App() {
                       if (AMOUNT_COLS.has(c)) {
                         return (
                           <td key={c} data-col={c} className={tdClass("col-amount")} {...cellHoverProps(row, c)}>
-                            <input className="cell cell-amount" value={formatAmount(raw)} onChange={(e) => editCell(i, c, e.target.value)} />
+                            <input className="cell cell-amount" value={displayValue(c, raw)} onChange={(e) => editCell(i, c, e.target.value)} />
                             {verifyBadge}
                           </td>
                         );
@@ -1504,7 +1602,7 @@ export default function App() {
                       if (DATE_COLS.has(c)) {
                         return (
                           <td key={c} data-col={c} className={tdClass("col-date")} {...cellHoverProps(row, c)}>
-                            <input className="cell cell-date" value={formatDate(raw)} onChange={(e) => editCell(i, c, e.target.value)} />
+                            <input className="cell cell-date" value={displayValue(c, raw)} onChange={(e) => editCell(i, c, e.target.value)} />
                             {verifyBadge}
                           </td>
                         );
@@ -1514,7 +1612,7 @@ export default function App() {
                           <textarea
                             className="cell"
                             ref={autoGrowCell}
-                            value={CAMEL_COLS.has(c) ? toTitleCase(raw) : c === "Policy No." ? formatPolicyNo(raw) : raw}
+                            value={displayValue(c, raw)}
                             onChange={(e) => editCell(i, c, e.target.value)}
                             onInput={(e) => autoGrowCell(e.target)}
                             rows={1}
@@ -1548,12 +1646,11 @@ export default function App() {
       {/* Log panel — dev builds only; shows the 10 most recent lines */}
       {devMode && (
         <section className="card log-panel">
-          <div className="log-body">
+          <div className="log-body" ref={logBodyRef}>
             {logs.length === 0
               ? <span className="muted">No logs yet.</span>
               : logs.slice(-10).map((line, i) => <div key={i} className="log-line">{line}</div>)
             }
-            <div ref={logsEndRef} />
           </div>
         </section>
       )}
@@ -1785,7 +1882,7 @@ export default function App() {
         <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setSettingsOpen(false); }}>
           <div className="modal-card">
             <div className="modal-head">
-              <h2>Settings</h2>
+              <h2 onClick={tapSettingsTitle} style={{ userSelect: "none" }}>Settings</h2>
               <button className="x" onClick={() => setSettingsOpen(false)} title="Close"><Icon name="x" /></button>
             </div>
 
@@ -1838,6 +1935,60 @@ export default function App() {
               {geminiKeyError && <div className="ollama-err"><Icon name="alert-circle" /> {geminiKeyError}</div>}
             </div>
 
+            {/* Hidden unless developer mode is on (tap the Settings title 5 times). */}
+            {devOptions && (<>
+            <div className="settings-section">
+              <div className="settings-section-head">
+                <h3>Remote access (ngrok)</h3>
+              </div>
+              {remoteMode ? (
+                <p className="muted settings-hint">
+                  You're connected remotely. The remote-access password can only be changed on the
+                  computer running the app.
+                </p>
+              ) : (
+                <>
+                  <p className="muted settings-hint">
+                    Opening the app through a tunnel such as ngrok asks for this password (any user
+                    name works). Without one, remote access is blocked. Using the app on this
+                    computer never needs it.
+                  </p>
+                  <div className="muted settings-key-current">
+                    {remotePwSet == null ? "Checking…" : remotePwSet ? "Password set — remote access is on." : "No password — remote access is off."}
+                    {remotePwSet && (
+                      <button className="retry-btn" onClick={() => updateRemotePassword(null)}>Turn off</button>
+                    )}
+                  </div>
+                  <div className="gemini-key-row">
+                    <input
+                      className="gemini-key-input settings-key-input"
+                      type={remotePwShow ? "text" : "password"}
+                      autoComplete="new-password"
+                      placeholder={remotePwSet ? "New password to replace it" : "Password (8+ characters)"}
+                      value={remotePwInput}
+                      onChange={(e) => setRemotePwInput(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter" && remotePwInput.length >= 8) updateRemotePassword(remotePwInput); }}
+                    />
+                    <button
+                      className="retry-btn"
+                      onClick={() => setRemotePwShow((v) => !v)}
+                      title={remotePwShow ? "Hide password" : "Show password"}
+                    >
+                      <Icon name={remotePwShow ? "eye-off" : "eye"} size={13} />
+                    </button>
+                    <button
+                      className="key-save-btn"
+                      onClick={() => updateRemotePassword(remotePwInput)}
+                      disabled={remotePwInput.length < 8}
+                    >
+                      Save
+                    </button>
+                  </div>
+                  {remotePwError && <div className="ollama-err"><Icon name="alert-circle" /> {remotePwError}</div>}
+                </>
+              )}
+            </div>
+
             <div className="settings-section">
               <div className="settings-section-head">
                 <h3>Parallel requests</h3>
@@ -1864,6 +2015,7 @@ export default function App() {
                 />
               </div>
             </div>
+            </>)}
 
           </div>
         </div>
