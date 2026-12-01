@@ -381,28 +381,6 @@ export default function App() {
   // once we know a valid key is configured.
   useEffect(() => { checkGemini(); }, []);
 
-  // Tell the server this tab is open, and that it's closing — the server quits
-  // a few seconds after the last tab closes (a reload checks back in in time).
-  useEffect(() => {
-    const tab = crypto.randomUUID?.() || String(Math.random()).slice(2);
-    const body = JSON.stringify({ tab });
-    const beat = () =>
-      fetch("/api/heartbeat", { method: "POST", body, keepalive: true }).catch(() => {});
-    const onHide = () => navigator.sendBeacon("/api/tab_closed", body);
-    const onShow = () => document.visibilityState === "visible" && beat();
-    beat();
-    const timer = setInterval(beat, 5000);
-    window.addEventListener("pagehide", onHide);
-    window.addEventListener("pageshow", beat); // back/forward-cache restore
-    document.addEventListener("visibilitychange", onShow);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("pagehide", onHide);
-      window.removeEventListener("pageshow", beat);
-      document.removeEventListener("visibilitychange", onShow);
-    };
-  }, []);
-
   // On mount: ask the backend whether this is a dev (source) run or a packaged
   // production build. The debug logs panel only makes sense for the former.
   useEffect(() => {
@@ -432,6 +410,115 @@ export default function App() {
       );
     }
   };
+
+  // ── Auto-extract from a watched folder (runs on the server) ─────────────
+  const [watch, setWatch] = useState(null);
+  const [watchFolderText, setWatchFolderText] = useState("");
+  const [watchExcelText, setWatchExcelText] = useState("");
+  const [watchBusy, setWatchBusy] = useState(false);
+
+  const fullColumnOrder = () =>
+    Object.fromEntries(
+      [["Insurance", INSURANCE_COLUMNS], ["Vehicle Fitness", FITNESS_COLUMNS]].map(([t, base]) => {
+        const saved = (colOrder[t] || []).filter((c) => base.includes(c));
+        return [t, [...saved, ...base.filter((c) => !saved.includes(c))]];
+      })
+    );
+
+  const applyWatch = (data, syncText) => {
+    setWatch(data);
+    if (syncText) {
+      setWatchFolderText(data.folder || "");
+      setWatchExcelText(data.excel || "");
+    }
+  };
+
+  const loadWatch = async (syncText = false) => {
+    try {
+      const { data } = await fetchJson("/api/watch");
+      applyWatch(data, syncText);
+    } catch {
+      // server unreachable — the next poll tries again
+    }
+  };
+
+  const updateWatch = async (changes) => {
+    setWatchBusy(true);
+    try {
+      const { res, data } = await fetchJson("/api/watch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+      });
+      if (!res.ok) throw new Error(data.error || "Could not update folder watch");
+      applyWatch(data, true);
+      return true;
+    } catch (err) {
+      flash(err.message, "error");
+      setWatchFolderText(watch?.folder || "");
+      setWatchExcelText(watch?.excel || "");
+      return false;
+    } finally {
+      setWatchBusy(false);
+    }
+  };
+
+  const pickWatchPath = async (kind) => {
+    try {
+      const { res, data } = await fetchJson("/api/watch/pick", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind }),
+      });
+      if (!res.ok) throw new Error(data.error || "Picker failed");
+      if (data.path) await updateWatch(kind === "folder" ? { folder: data.path } : { excel: data.path });
+    } catch (err) {
+      flash(err.message, "error");
+    }
+  };
+
+  const toggleWatch = () =>
+    updateWatch(
+      watch?.enabled
+        ? { enabled: false }
+        : { enabled: true, model: geminiModel, column_order: fullColumnOrder() }
+    );
+
+  const openWatchTarget = async (what) => {
+    try {
+      const { res, data } = await fetchJson("/api/watch/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ what }),
+      });
+      if (!res.ok) throw new Error(data.error);
+    } catch (err) {
+      flash(err.message, "error");
+    }
+  };
+
+  const retryWatchFailed = async () => {
+    try {
+      const { data } = await fetchJson("/api/watch/retry", { method: "POST" });
+      applyWatch(data, false);
+    } catch (err) {
+      flash(err.message, "error");
+    }
+  };
+
+  useEffect(() => { loadWatch(true); }, []);
+  // Poll while watching (fast) or idle (slow, to pick up changes from elsewhere).
+  useEffect(() => {
+    const t = setInterval(() => loadWatch(false), watch?.enabled ? 2500 : 15000);
+    return () => clearInterval(t);
+  }, [watch?.enabled]);
+  // Keep the watcher on the model / column order chosen in the UI.
+  useEffect(() => {
+    if (watch?.enabled && geminiModel && watch.model !== geminiModel) updateWatch({ model: geminiModel });
+  }, [geminiModel, watch?.enabled]);
+  useEffect(() => {
+    if (watch?.enabled) updateWatch({ column_order: fullColumnOrder() });
+  }, [JSON.stringify(colOrder)]);
 
   const applyGeminiStatus = (data) => {
     if (data.ok) {
@@ -1223,6 +1310,107 @@ export default function App() {
             <button className="btn ghost queue-clear" onClick={startNewTask} disabled={busy || !queue.length}>
               Clear
             </button>
+          </div>
+        )}
+      </section>
+
+      {/* Auto-extract from folder */}
+      <section className="card watch-card">
+        <div className="card-head">
+          <h2>
+            <Icon name="folder" size={15} /> Auto-extract from a folder
+            {watch?.enabled && (
+              <span className={"watch-pill " + (watch.paused_for || watch.last_error ? "warn" : "on")}>
+                <Icon name="dot" size={8} /> {watch.paused_for ? "Paused" : watch.current ? "Extracting" : "Watching"}
+              </span>
+            )}
+          </h2>
+          <button
+            className={"btn " + (watch?.enabled ? "" : "primary")}
+            onClick={toggleWatch}
+            disabled={watchBusy || (!watch?.enabled && (!watch?.folder || geminiStatus !== "ok"))}
+            title={!watch?.folder ? "Choose a folder first" : geminiStatus !== "ok" ? "Gemini isn't ready" : ""}
+          >
+            <Icon name={watch?.enabled ? "eye-off" : "eye"} /> {watch?.enabled ? "Stop watching" : "Start watching"}
+          </button>
+        </div>
+        <p className="muted watch-hint">
+          New PDFs dropped into this folder are extracted automatically and added to the Excel file — Insurance and
+          Vehicle Fitness go to separate sheets. PDFs already listed in the file are skipped. Runs while this app is open.
+        </p>
+        <div className="watch-grid">
+          <label className="watch-label">PDF folder</label>
+          <div className="row">
+            <input
+              className="text-input"
+              placeholder="Choose or paste a folder path"
+              value={watchFolderText}
+              onChange={(e) => setWatchFolderText(e.target.value)}
+              onBlur={() => watchFolderText !== (watch?.folder || "") && updateWatch({ folder: watchFolderText })}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            <button className="btn" onClick={() => pickWatchPath("folder")}><Icon name="folder" /> Browse</button>
+            <button className="btn ghost" onClick={() => openWatchTarget("folder")} disabled={!watch?.folder} title="Open folder">
+              <Icon name="external" />
+            </button>
+          </div>
+          <label className="watch-label">Excel file</label>
+          <div className="row">
+            <input
+              className="text-input"
+              placeholder="Defaults to “Extracted Policies.xlsx” in the folder"
+              value={watchExcelText}
+              onChange={(e) => setWatchExcelText(e.target.value)}
+              onBlur={() => watchExcelText !== (watch?.excel || "") && updateWatch({ excel: watchExcelText })}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+            <button className="btn" onClick={() => pickWatchPath("excel")}><Icon name="file" /> Browse</button>
+            <button className="btn ghost" onClick={() => openWatchTarget("excel")} disabled={!watch?.excel} title="Open Excel file">
+              <Icon name="external" />
+            </button>
+          </div>
+        </div>
+
+        {watch?.enabled && (
+          <div className="watch-status">
+            <div className="watch-line">
+              {watch.current ? (
+                <>Extracting <strong>{watch.current}</strong> with <code>{watch.current_model}</code></>
+              ) : watch.paused_for ? (
+                <>Rate-limited on every model — resuming in {watch.paused_for}s</>
+              ) : (
+                <>Waiting for new PDFs…</>
+              )}
+              <span className="muted">
+                {" "}· {watch.queued} queued · {watch.processed_session} added this session
+                {watch.unsaved_rows ? ` · ${watch.unsaved_rows} waiting to be saved` : ""}
+              </span>
+            </div>
+            {watch.last_error && (
+              <div className="ollama-err"><Icon name="alert-circle" /> {watch.last_error}</div>
+            )}
+            {watch.failed?.length > 0 && (
+              <div className="watch-failed">
+                <span className="ollama-err">
+                  <Icon name="alert-circle" /> {watch.failed.length} PDF{watch.failed.length > 1 ? "s" : ""} failed
+                </span>
+                <button className="retry-btn" onClick={retryWatchFailed}>Retry failed</button>
+              </div>
+            )}
+            {watch.events?.length > 0 && (
+              <ul className="watch-events">
+                {watch.events.slice(0, 8).map((ev, i) => (
+                  <li key={i} className={"ev-" + ev.kind} title={ev.detail}>
+                    <Icon name={ev.kind === "done" ? "check" : ev.kind === "paused" ? "pause" : "alert-circle"} size={12} />
+                    <span className="ev-time">{new Date(ev.t * 1000).toLocaleTimeString()}</span>
+                    <span className="ev-name">{ev.name}</span>
+                    <span className="muted ev-detail">
+                      {ev.kind === "done" ? `${ev.detail || "Insurance"} · ${ev.model}` : ev.detail}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </section>

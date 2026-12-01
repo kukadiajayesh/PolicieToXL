@@ -103,7 +103,7 @@ body {
 .theme-toggle:hover { background: var(--hover); border-color: var(--brand); }
 .theme-toggle .t-icon { flex-shrink: 0; }
 
-.add-section { margin-bottom: 18px; }
+.add-section, .watch-card { margin-bottom: 18px; }
 
 .card {
   background: var(--panel);
@@ -1045,3 +1045,34 @@ td.has-loc:hover .verify-badge { opacity: 0.65; }
 .usage-bar > span.out { background: var(--red); }
 .model-dropdown { min-width: 290px; }
 .model-opt .model-real-name { white-space: nowrap; max-width: none; }
+
+/* ── Auto-extract from folder ─────────────────────────────────────────── */
+.watch-card .card-head h2 { display: inline-flex; align-items: center; gap: 8px; }
+.watch-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+}
+.watch-pill.on { color: var(--green); background: rgba(47, 207, 143, 0.12); }
+.watch-pill.on .icon { animation: watch-blink 1.6s ease-in-out infinite; }
+.watch-pill.warn { color: var(--amber); background: rgba(242, 177, 60, 0.14); }
+@keyframes watch-blink { 50% { opacity: 0.25; } }
+.watch-hint { font-size: 12px; margin: -6px 0 14px; line-height: 1.5; }
+.watch-grid { display: grid; grid-template-columns: max-content 1fr; gap: 10px 14px; align-items: center; }
+.watch-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.watch-grid .text-input { padding: 8px 12px; min-width: 0; }
+.watch-grid .btn { padding: 8px 12px; }
+.watch-status {
+  margin-top: 14px; padding: 12px 14px; border-radius: 10px;
+  background: var(--panel-2); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 8px; font-size: 12.5px;
+}
+.watch-line code { font-size: 11.5px; }
+.watch-failed { display: flex; align-items: center; gap: 10px; }
+.watch-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.watch-events li { display: flex; align-items: center; gap: 8px; font-size: 12px; min-width: 0; }
+.watch-events .ev-time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.watch-events .ev-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.watch-events .ev-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.watch-events .ev-done .icon { color: var(--green); }
+.watch-events .ev-error .icon { color: var(--red); }
+.watch-events .ev-paused .icon { color: var(--amber); }
