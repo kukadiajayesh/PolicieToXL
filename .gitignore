@@ -33,3 +33,6 @@ Thumbs.db
 *.swp
 .idea/
 .vscode/
+
+# Local git worktrees (e.g. Claude Code worktrees)
+.claude/worktrees/
