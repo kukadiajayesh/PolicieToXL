@@ -40,6 +40,15 @@ for pkg in ("pdfplumber", "pdfminer", "pdfdocument", "pypdfium2"):
     except Exception:
         pass  # package not present on this platform / version
 
+# pystray picks its backend (darwin / win32 / appindicator / gtk / xorg) at
+# runtime by name, so PyInstaller can't see it — bundle all of them.
+try:
+    from PyInstaller.utils.hooks import collect_submodules
+    hiddenimports += collect_submodules("pystray")
+except Exception:
+    pass
+hiddenimports += ["tray", "folder_watch", "gemini_usage"]
+
 # openpyxl + pandas writer engine
 hiddenimports += ["openpyxl", "openpyxl.cell._writer"]
 

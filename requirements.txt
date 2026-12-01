@@ -17,3 +17,7 @@ pypdfium2==4.18.0; sys_platform == "win32" and (platform_release == "7" or platf
 # Pin to the last release built against the older toolchain for those OSes.
 cryptography>=36.0.0; sys_platform != "win32" or (platform_release != "7" and platform_release != "8" and platform_release != "8.1")
 cryptography==41.0.7; sys_platform == "win32" and (platform_release == "7" or platform_release == "8" or platform_release == "8.1")
+
+# Menu-bar / system-tray icon (macOS, Windows, Linux). Optional at runtime: the
+# app runs without a tray if this is missing or the desktop has none.
+pystray>=0.19
