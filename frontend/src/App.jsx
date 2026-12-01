@@ -463,7 +463,10 @@ export default function App() {
     }
   };
 
+  const [pickingKind, setPickingKind] = useState(null);
   const pickWatchPath = async (kind) => {
+    if (pickingKind) return;
+    setPickingKind(kind);
     try {
       const { res, data } = await fetchJson("/api/watch/pick", {
         method: "POST",
@@ -474,6 +477,8 @@ export default function App() {
       if (data.path) await updateWatch(kind === "folder" ? { folder: data.path } : { excel: data.path });
     } catch (err) {
       flash(err.message, "error");
+    } finally {
+      setPickingKind(null);
     }
   };
 
@@ -1349,7 +1354,7 @@ export default function App() {
               onBlur={() => watchFolderText !== (watch?.folder || "") && updateWatch({ folder: watchFolderText })}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            <button className="btn" onClick={() => pickWatchPath("folder")}><Icon name="folder" /> Browse</button>
+            <button className="btn" onClick={() => pickWatchPath("folder")} disabled={!!pickingKind}><Icon name="folder" /> {pickingKind === "folder" ? "Opening…" : "Browse"}</button>
             <button className="btn ghost" onClick={() => openWatchTarget("folder")} disabled={!watch?.folder} title="Open folder">
               <Icon name="external" />
             </button>
@@ -1364,7 +1369,7 @@ export default function App() {
               onBlur={() => watchExcelText !== (watch?.excel || "") && updateWatch({ excel: watchExcelText })}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             />
-            <button className="btn" onClick={() => pickWatchPath("excel")}><Icon name="file" /> Browse</button>
+            <button className="btn" onClick={() => pickWatchPath("excel")} disabled={!!pickingKind}><Icon name="file" /> {pickingKind === "excel" ? "Opening…" : "Browse"}</button>
             <button className="btn ghost" onClick={() => openWatchTarget("excel")} disabled={!watch?.excel} title="Open Excel file">
               <Icon name="external" />
             </button>
