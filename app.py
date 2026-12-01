@@ -449,6 +449,10 @@ def api_gemini_status():
     key = _gemini_key()
     status = gemini_status(key)
     status["key_set"] = bool(key)
+    if status.get("ok"):
+        models = status.get("models") or []
+        # Fallback order for the folder watcher: recommended model first.
+        _usable_models[:] = [m["name"] for m in sorted(models, key=lambda m: not m.get("recommended"))]
     return jsonify(status)
 
 
@@ -723,9 +727,9 @@ def stream_logs():
 def shutdown():
     """Stop the server process.
 
-    The production build runs headless (no console window), so this is the
-    only way to stop it short of killing the process — the UI's Quit button
-    calls this.
+    Closing the browser tab deliberately leaves the server running (the folder
+    watcher keeps working in the background). The production build has no
+    console window, so POSTing here is the clean way to stop it.
     """
     threading.Thread(target=_stop_server, args=(0.3,), daemon=True).start()
     return jsonify({"ok": True})
@@ -737,66 +741,170 @@ def _stop_server(delay: float = 0.0) -> None:
     os._exit(0)
 
 
-# ── Auto-quit when the last browser tab closes ──────────────────────────────
-# Each open tab sends a heartbeat with its own id every few seconds and a
-# "closing" beacon on pagehide. When the last known tab says it's closing, the
-# server quits after a short grace period — long enough for a page reload to
-# check back in. A tab that vanishes without the beacon (browser crash/kill) is
-# dropped once its heartbeats stop; the timeout is generous because browsers
-# throttle timers in background tabs to about once a minute.
-_TAB_CLOSE_GRACE = 8.0      # seconds after the last tab's close beacon
-_TAB_STALE_AFTER = 180.0    # seconds without a heartbeat → tab presumed gone
-_tabs: dict[str, float] = {}  # tab id → last heartbeat time
-_tabs_lock = threading.Lock()
-_last_close_at: float | None = None
-_tab_watch_started = False
+# ── Auto-extract from a watched folder ──────────────────────────────────────
+from folder_watch import FolderWatcher, default_excel_path  # noqa: E402
+
+_usable_models: list[str] = []  # filled by /api/gemini/status
+_watcher = FolderWatcher(
+    extract_fn=lambda path, model: _extract_one(path, model),
+    models_fn=lambda: list(_usable_models),
+    config_read=_config_read,
+    config_write=_config_write_key,
+)
 
 
-def _tab_id() -> str:
-    data = request.get_json(force=True, silent=True) or {}
-    return str(data.get("tab") or "")[:64]
+def _system_env() -> dict:
+    """Environment for launching OS tools (dialogs, file openers).
+
+    A PyInstaller build on Linux points LD_LIBRARY_PATH at its bundled libs,
+    which breaks system binaries like zenity/xdg-open; restore the original.
+    """
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        orig = env.get("LD_LIBRARY_PATH_ORIG")
+        if orig is not None:
+            env["LD_LIBRARY_PATH"] = orig
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    return env
 
 
-def _watch_tabs() -> None:
-    global _last_close_at
-    while True:
-        time.sleep(1.0)
-        now = time.time()
-        with _tabs_lock:
-            for tid, seen in list(_tabs.items()):
-                if now - seen > _TAB_STALE_AFTER:
-                    del _tabs[tid]
-                    _last_close_at = _last_close_at or now
-            if _tabs or _last_close_at is None or now - _last_close_at < _TAB_CLOSE_GRACE:
-                continue
-        logger.info("Last browser tab closed — stopping the server.")
-        _stop_server()
+def _native_pick(kind: str, default_dir: str = "") -> str | None:
+    """Show the OS's folder / save-file dialog. Returns a path, or None if cancelled.
+
+    macOS: AppleScript. Windows: WinForms via PowerShell (5.1 ships with every
+    supported Windows; 2.0 on Windows 7 works too). Linux: zenity, then
+    kdialog. When none is available, the UI's text field is the way in.
+    """
+    default_dir = default_dir if default_dir and os.path.isdir(default_dir) else os.path.expanduser("~")
+    default_name = "Extracted Policies.xlsx"
+    run = dict(capture_output=True, timeout=900, env=_system_env())
+
+    if sys.platform == "darwin":
+        q = lambda v: v.replace("\\", "\\\\").replace('"', '\\"')  # AppleScript string escape
+        if kind == "folder":
+            script = (
+                'return POSIX path of (choose folder with prompt "Choose the folder to watch for PDFs:" '
+                f'default location POSIX file "{q(default_dir)}")'
+            )
+        else:
+            script = (
+                'return POSIX path of (choose file name with prompt "Save extracted data to:" '
+                f'default name "{default_name}" default location POSIX file "{q(default_dir)}")'
+            )
+        r = subprocess.run(["osascript", "-e", script], text=True, **run)
+        out = (r.stdout or "").strip()
+        return out if r.returncode == 0 and out else None
+
+    if sys.platform == "win32":
+        q = lambda v: v.replace("'", "''")  # PowerShell single-quoted string escape
+        # A TopMost owner window keeps the dialog in front of the browser.
+        owner = "$o=New-Object System.Windows.Forms.Form;$o.TopMost=$true;$o.ShowInTaskbar=$false;"
+        if kind == "folder":
+            body = (
+                "$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
+                "$d.Description='Choose the folder to watch for PDFs';"
+                f"$d.SelectedPath='{q(default_dir)}';"
+                "if($d.ShowDialog($o) -eq 'OK'){[Console]::Out.Write($d.SelectedPath)}"
+            )
+        else:
+            body = (
+                "$d=New-Object System.Windows.Forms.SaveFileDialog;"
+                "$d.Filter='Excel workbook (*.xlsx)|*.xlsx';"
+                f"$d.FileName='{default_name}';$d.InitialDirectory='{q(default_dir)}';"
+                "if($d.ShowDialog($o) -eq 'OK'){[Console]::Out.Write($d.FileName)}"
+            )
+        ps = (
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"  # non-ASCII folder names
+            "Add-Type -AssemblyName System.Windows.Forms;" + owner + body
+        )
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-Command", ps],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **run,
+        )
+        out = (r.stdout or b"").decode("utf-8", "replace").strip().lstrip("\ufeff")
+        return out or None
+
+    # Linux / other Unix
+    start = os.path.join(default_dir, "") if kind == "folder" else os.path.join(default_dir, default_name)
+    candidates = [
+        ["zenity", "--file-selection", "--directory", f"--filename={start}"] if kind == "folder" else
+        ["zenity", "--file-selection", "--save", "--confirm-overwrite", f"--filename={start}"],
+        ["kdialog", "--getexistingdirectory", default_dir] if kind == "folder" else
+        ["kdialog", "--getsavefilename", start, "*.xlsx"],
+    ]
+    for args in candidates:
+        try:
+            r = subprocess.run(args, text=True, **run)
+        except FileNotFoundError:
+            continue
+        out = (r.stdout or "").strip()
+        return out if r.returncode == 0 and out else None
+    raise RuntimeError("No folder picker found (install zenity or kdialog) — type the path instead.")
 
 
-@app.route("/api/heartbeat", methods=["POST"])
-def heartbeat():
-    """A tab is open. The first heartbeat arms auto-quit."""
-    global _last_close_at, _tab_watch_started
-    tid = _tab_id()
-    if tid:
-        with _tabs_lock:
-            _tabs[tid] = time.time()
-            _last_close_at = None
-            if not _tab_watch_started:
-                _tab_watch_started = True
-                threading.Thread(target=_watch_tabs, daemon=True).start()
+def _open_with_os(target: str) -> None:
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", target])
+    elif sys.platform == "win32":
+        os.startfile(target)  # noqa: S606
+    else:
+        subprocess.Popen(["xdg-open", target], env=_system_env())
+
+
+@app.route("/api/watch", methods=["GET", "POST"])
+def api_watch():
+    """GET: watcher status. POST {folder?, excel?, enabled?, model?, column_order?}: update."""
+    if request.method == "GET":
+        return jsonify(_watcher.status())
+    data = request.get_json(silent=True) or {}
+    changes = {k: data[k] for k in ("folder", "excel", "enabled", "model", "column_order") if k in data}
+    if "folder" in changes:
+        folder = os.path.expanduser(str(changes["folder"] or "").strip())
+        if folder and not os.path.isdir(folder):
+            return jsonify({"error": f"Not a folder: {folder}"}), 400
+        changes["folder"] = folder
+    if "excel" in changes:
+        excel = os.path.expanduser(str(changes["excel"] or "").strip())
+        if excel and not excel.lower().endswith(".xlsx"):
+            excel += ".xlsx"
+        changes["excel"] = excel
+    if changes.get("enabled") and not (changes.get("folder") or _watcher.settings()["folder"]):
+        return jsonify({"error": "Choose a folder first."}), 400
+    return jsonify(_watcher.configure(**changes))
+
+
+@app.route("/api/watch/retry", methods=["POST"])
+def api_watch_retry():
+    _watcher.retry_failed()
+    return jsonify(_watcher.status())
+
+
+@app.route("/api/watch/pick", methods=["POST"])
+def api_watch_pick():
+    """Native picker for the watch folder ("folder") or the workbook ("excel")."""
+    kind = (request.get_json(silent=True) or {}).get("kind")
+    s = _watcher.settings()
+    try:
+        path = _native_pick("folder" if kind == "folder" else "excel", s["folder"])
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"error": str(e)}), 500
+    return jsonify({"path": path} if path else {"cancelled": True})
+
+
+@app.route("/api/watch/open", methods=["POST"])
+def api_watch_open():
+    """Open the workbook (or the folder) in the OS's default app."""
+    what = (request.get_json(silent=True) or {}).get("what")
+    s = _watcher.settings()
+    target = os.path.expanduser(s["folder"] if what == "folder" else s["excel"])
+    if not target or not os.path.exists(target):
+        return jsonify({"error": "Nothing there yet — it's created when the first PDF is extracted."}), 404
+    try:
+        _open_with_os(target)
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"error": f"Could not open it: {e}"}), 500
     return jsonify({"ok": True})
-
-
-@app.route("/api/tab_closed", methods=["POST"])
-def tab_closed():
-    """A tab is closing or reloading (sent via navigator.sendBeacon)."""
-    global _last_close_at
-    tid = _tab_id()
-    with _tabs_lock:
-        if _tabs.pop(tid, None) is not None and not _tabs:
-            _last_close_at = time.time()
-    return ("", 204)
 
 
 @app.route("/api/pick_output", methods=["POST"])
@@ -855,6 +963,7 @@ if __name__ == "__main__":
         webbrowser.open(url)
         sys.exit(0)
 
+    _watcher.start()  # resumes watching if it was on last time
     print(f"Insurance PDF extractor running at {url}")
     print("Opening in your default browser. (Ctrl+C here to stop the server)")
     threading.Thread(
