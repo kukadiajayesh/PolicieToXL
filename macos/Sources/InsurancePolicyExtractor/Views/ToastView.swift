@@ -21,7 +21,7 @@ public struct ToastView: View {
                     action()
                     onDismiss()
                 }
-                .buttonStyle(.bordered)
+                .nativeGlassButton()
                 .controlSize(.small)
             }
 
@@ -33,17 +33,10 @@ public struct ToastView: View {
             .buttonStyle(.plain)
             .help("Dismiss")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(
-            Capsule(style: .continuous)
-                .fill(.regularMaterial)
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(toast.style.color.opacity(0.28), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.16), radius: 12, x: 0, y: 5)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .nativeGlassSurface(in: Capsule(), tint: toast.style.color, interactive: true)
+        .shadow(color: .black.opacity(0.14), radius: 14, x: 0, y: 6)
         .padding(.bottom, 18)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }

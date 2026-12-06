@@ -178,14 +178,168 @@ public enum UIFormatters {
     }
 }
 
-// MARK: - Reusable Surface & Badge Components
+// MARK: - Liquid Glass & Native macOS Modifiers (macOS 26+ with macOS 13–15 Material Fallback)
+
+public extension View {
+    /// Applies native Liquid Glass on macOS 26+ (Tahoe) and translucent material with subtle hairline on macOS 13–15.
+    @ViewBuilder
+    func nativeGlassSurface<S: InsettableShape>(
+        in shape: S,
+        tint: Color? = nil,
+        interactive: Bool = false
+    ) -> some View {
+        if #available(macOS 26.0, *) {
+            let baseGlass: Glass = {
+                var g = Glass.regular
+                if let color = tint {
+                    g = g.tint(color.opacity(0.18))
+                }
+                if interactive {
+                    g = g.interactive()
+                }
+                return g
+            }()
+            self.glassEffect(baseGlass, in: shape)
+        } else {
+            self
+                .background(shape.fill(.regularMaterial))
+                .overlay(
+                    shape.strokeBorder(
+                        (tint ?? Color.primary).opacity(tint != nil ? 0.24 : 0.1),
+                        lineWidth: 0.75
+                    )
+                )
+        }
+    }
+
+    /// Applies native `.glass` / `.glassProminent` button style on macOS 26+, falling back to `.bordered` / `.borderedProminent`.
+    @ViewBuilder
+    func nativeGlassButton(prominent: Bool = false) -> some View {
+        if #available(macOS 26.0, *) {
+            if prominent {
+                self.buttonStyle(.glassProminent)
+            } else {
+                self.buttonStyle(.glass)
+            }
+        } else {
+            if prominent {
+                self.buttonStyle(.borderedProminent)
+            } else {
+                self.buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
+/// Wraps floating Liquid Glass controls in `GlassEffectContainer` on macOS 26+ so adjacent glass shapes blend smoothly.
+public struct NativeGlassGroup<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    public init(spacing: CGFloat = 10, @ViewBuilder content: @escaping () -> Content) {
+        self.spacing = spacing
+        self.content = content
+    }
+
+    public var body: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                HStack(spacing: spacing) {
+                    content()
+                }
+            }
+        } else {
+            HStack(spacing: spacing) {
+                content()
+            }
+        }
+    }
+}
+
+// MARK: - Behind-Window Translucent Sidebar Backdrop
+
+public struct BehindWindowVisualEffect: NSViewRepresentable {
+    public let material: NSVisualEffectView.Material
+    public let blendingMode: NSVisualEffectView.BlendingMode
+
+    public init(
+        material: NSVisualEffectView.Material = .sidebar,
+        blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+    ) {
+        self.material = material
+        self.blendingMode = blendingMode
+    }
+
+    public func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = .followsWindowActiveState
+    }
+}
+
+/// Configures the host NSWindow for a full-bleed translucent sidebar extending behind the traffic lights (Fork-style).
+public struct FullBleedSidebarWindowConfigurator: NSViewRepresentable {
+    public init() {}
+
+    public func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            configure(window: view.window)
+        }
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            configure(window: nsView.window)
+        }
+    }
+
+    private func configure(window: NSWindow?) {
+        guard let window else { return }
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.isMovableByWindowBackground = false
+        if window.toolbar == nil {
+            let toolbar = NSToolbar(identifier: "UnifiedHeaderSpacer")
+            toolbar.showsBaselineSeparator = false
+            window.toolbar = toolbar
+        }
+        window.toolbarStyle = .unified
+    }
+}
+
+/// Applies a Fork-style full-bleed translucent behind-window sidebar backdrop (edge-to-edge, no floating inner card).
+public struct TransparentLiquidGlassSidebarModifier: ViewModifier {
+    public init() {}
+
+    public func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background(
+                BehindWindowVisualEffect(material: .sidebar, blendingMode: .behindWindow)
+                    .ignoresSafeArea()
+            )
+    }
+}
+
+// MARK: - Reusable Native Surface & Badge Components
 
 public struct SurfaceCard<Content: View>: View {
     let padding: CGFloat
     let cornerRadius: CGFloat
     @ViewBuilder let content: () -> Content
 
-    public init(padding: CGFloat = 16, cornerRadius: CGFloat = 12, @ViewBuilder content: @escaping () -> Content) {
+    public init(padding: CGFloat = 14, cornerRadius: CGFloat = 12, @ViewBuilder content: @escaping () -> Content) {
         self.padding = padding
         self.cornerRadius = cornerRadius
         self.content = content
@@ -196,11 +350,11 @@ public struct SurfaceCard<Content: View>: View {
             .padding(padding)
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color(NSColor.controlBackgroundColor).opacity(0.75))
+                    .fill(.quaternary.opacity(0.45))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+                    .strokeBorder(.separator.opacity(0.6), lineWidth: 0.75)
             )
     }
 }
@@ -209,24 +363,24 @@ public struct StatusPill: View {
     let text: String
     let color: Color
     let systemImage: String?
-    let pulsing: Bool
+    let usesGlass: Bool
 
-    public init(_ text: String, color: Color, systemImage: String? = nil, pulsing: Bool = false) {
+    public init(_ text: String, color: Color, systemImage: String? = nil, usesGlass: Bool = false) {
         self.text = text
         self.color = color
         self.systemImage = systemImage
-        self.pulsing = pulsing
+        self.usesGlass = usesGlass
     }
 
     public var body: some View {
-        HStack(spacing: 5) {
+        let pillContent = HStack(spacing: 5) {
             if let icon = systemImage {
                 Image(systemName: icon)
                     .font(.system(size: 10, weight: .semibold))
             } else {
                 Circle()
                     .fill(color)
-                    .frame(width: 7, height: 7)
+                    .frame(width: 6.5, height: 6.5)
             }
             Text(text)
                 .font(.caption)
@@ -235,14 +389,15 @@ public struct StatusPill: View {
         .foregroundColor(color)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(
-            Capsule()
-                .fill(color.opacity(0.12))
-        )
-        .overlay(
-            Capsule()
-                .strokeBorder(color.opacity(0.22), lineWidth: 0.75)
-        )
+
+        if usesGlass {
+            pillContent
+                .nativeGlassSurface(in: Capsule(), tint: color, interactive: false)
+        } else {
+            pillContent
+                .background(Capsule().fill(color.opacity(0.12)))
+                .overlay(Capsule().strokeBorder(color.opacity(0.2), lineWidth: 0.5))
+        }
     }
 }
 
@@ -268,35 +423,43 @@ public struct EmptyStateView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(Color.secondary.opacity(0.08))
-                    .frame(width: 60, height: 60)
+        if #available(macOS 14.0, *) {
+            ContentUnavailableView {
+                Label(title, systemImage: icon)
+            } description: {
+                Text(subtitle)
+            } actions: {
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action)
+                        .nativeGlassButton(prominent: true)
+                        .controlSize(.regular)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 10) {
                 Image(systemName: icon)
-                    .font(.system(size: 26, weight: .medium))
+                    .font(.system(size: 32, weight: .medium))
                     .foregroundColor(.secondary.opacity(0.75))
+
+                Text(title)
+                    .font(.headline)
+
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 360)
+
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action)
+                        .buttonStyle(.borderedProminent)
+                        .padding(.top, 4)
+                }
             }
-
-            Text(title)
-                .font(.headline)
-                .foregroundColor(.primary)
-
-            Text(subtitle)
-                .font(.subheadline)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
-
-            if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                    .padding(.top, 4)
-            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -337,7 +500,7 @@ public struct SearchField: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                .strokeBorder(.separator, lineWidth: 0.75)
         )
     }
 }

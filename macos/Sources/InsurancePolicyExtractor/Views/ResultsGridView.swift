@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 public struct ResultsGridView: View {
     @ObservedObject var appState: AppState
     @State private var selection = Set<ExtractedRow.ID>()
-    @State private var searchText: String = ""
     @State private var sortOrder: [KeyPathComparator<ExtractedRow>] = []
     @State private var showingClearConfirm = false
     @State private var isDropTargeted = false
@@ -20,7 +19,7 @@ public struct ResultsGridView: View {
 
     private var filteredRows: [ExtractedRow] {
         var result = appState.rows.filter { $0.documentType == appState.activeDocType }
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = appState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             result = result.filter { row in
                 if row.sourceFile.localizedCaseInsensitiveContains(query) { return true }
@@ -33,6 +32,11 @@ public struct ResultsGridView: View {
         return result
     }
 
+    private var selectedRow: ExtractedRow? {
+        guard let firstId = selection.first else { return nil }
+        return appState.rows.first(where: { $0.id == firstId })
+    }
+
     private var totalPremium: Double {
         filteredRows.reduce(0) { acc, row in
             acc + (UIFormatters.parseAmount(row["Premium"]) ?? 0)
@@ -40,7 +44,39 @@ public struct ResultsGridView: View {
     }
 
     public var body: some View {
-        ZStack {
+        mainContent
+            .modifier(NativeQuickInspectorModifier(
+                isPresented: $appState.isQuickInspectorPresented,
+                appState: appState,
+                row: selectedRow
+            ))
+            .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                handleDrop(providers)
+            }
+            .sheet(item: $appState.inspectingRow) { row in
+                DocumentVerifyView(appState: appState, row: row)
+            }
+            .confirmationDialog(
+                "Clear all extracted rows and queue items?",
+                isPresented: $showingClearConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Clear All", role: .destructive) {
+                    selection.removeAll()
+                    appState.clearAll()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes all \(appState.rows.count) extracted row(s) from the current session. Original PDF files on disk are not affected.")
+            }
+            .onChange(of: appState.activeDocType) { _ in
+                selection.removeAll()
+                sortOrder.removeAll()
+            }
+    }
+
+    private var mainContent: some View {
+        ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 headerBar
                 Divider()
@@ -49,15 +85,15 @@ public struct ResultsGridView: View {
                     EmptyStateView(
                         icon: "tablecells",
                         title: "No \(appState.activeDocType) Documents Yet",
-                        subtitle: "Drop PDF files or folders into the intake bar above to extract structured policy fields automatically."
+                        subtitle: "Drop PDF files or folders above to extract structured policy fields automatically."
                     )
                 } else if filteredRows.isEmpty {
                     EmptyStateView(
                         icon: "magnifyingglass",
                         title: "No Matching Rows",
-                        subtitle: "No \(appState.activeDocType.lowercased()) records match \"\(searchText)\".",
-                        actionTitle: "Clear Filter",
-                        action: { searchText = "" }
+                        subtitle: "No \(appState.activeDocType.lowercased()) records match \"\(appState.searchText)\".",
+                        actionTitle: "Clear Search",
+                        action: { appState.searchText = "" }
                     )
                 } else {
                     tableContent
@@ -67,53 +103,38 @@ public struct ResultsGridView: View {
                 footerBar
             }
 
-            // Full-area drop overlay
+            // Floating Liquid Glass Selection Bar
+            if !selection.isEmpty {
+                floatingSelectionBar
+                    .padding(.bottom, 42)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            // Full-area Liquid Glass drop overlay
             if isDropTargeted {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.08))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.06))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(Color.accentColor, lineWidth: 2)
                     )
                     .overlay(
                         VStack(spacing: 8) {
                             Image(systemName: "arrow.down.doc.fill")
-                                .font(.system(size: 32))
+                                .font(.system(size: 30))
                                 .foregroundColor(.accentColor)
                             Text("Drop PDFs to Extract")
                                 .font(.headline)
-                                .foregroundColor(.accentColor)
                         }
-                        .padding(20)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 18)
+                        .nativeGlassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous), tint: .accentColor)
                     )
                     .padding(12)
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            handleDrop(providers)
-        }
-        .sheet(item: $appState.inspectingRow) { row in
-            DocumentVerifyView(appState: appState, row: row)
-        }
-        .confirmationDialog(
-            "Clear all extracted rows and queue items?",
-            isPresented: $showingClearConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Clear All", role: .destructive) {
-                selection.removeAll()
-                appState.clearAll()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This removes all \(appState.rows.count) extracted row(s) from the current session. Original PDF files on disk are not affected.")
-        }
-        .onChange(of: appState.activeDocType) { _ in
-            selection.removeAll()
-            sortOrder.removeAll()
-        }
+        .animation(.snappy(duration: 0.22), value: selection.isEmpty)
     }
 
     // MARK: - Header Bar
@@ -128,12 +149,9 @@ public struct ResultsGridView: View {
             .pickerStyle(.segmented)
             .frame(width: 300)
 
-            SearchField("Filter party, policy, vehicle, file…", text: $searchText)
-                .frame(minWidth: 180, maxWidth: 280)
-
             Spacer()
 
-            HStack(spacing: 8) {
+            NativeGlassGroup(spacing: 8) {
                 Button(action: {
                     if !selection.isEmpty {
                         appState.copyRowsAsCsv(ids: selection)
@@ -141,20 +159,21 @@ public struct ResultsGridView: View {
                         appState.copyAsCsv()
                     }
                 }) {
-                    Label(selection.isEmpty ? "Copy CSV" : "Copy Selected (\(selection.count))", systemImage: "doc.on.doc")
+                    Label(selection.isEmpty ? "Copy CSV" : "Copy Selected", systemImage: "doc.on.doc")
                 }
+                .nativeGlassButton()
                 .disabled(filteredRows.isEmpty)
                 .keyboardShortcut("c", modifiers: [.command, .shift])
 
                 Button(action: { appState.exportAllRows() }) {
                     Label("Export…", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.borderedProminent)
+                .nativeGlassButton(prominent: true)
                 .disabled(appState.rows.isEmpty)
 
                 Menu {
                     if !selection.isEmpty {
-                        Button("Inspect Selected") {
+                        Button("Inspect Selected PDF") {
                             inspectFirstSelected()
                         }
                         Button("Delete Selected (\(selection.count))", role: .destructive) {
@@ -178,8 +197,55 @@ public struct ResultsGridView: View {
             }
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+
+    // MARK: - Floating Liquid Glass Selection Bar
+
+    private var floatingSelectionBar: some View {
+        HStack(spacing: 12) {
+            Text("\(selection.count) selected")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+
+            Divider().frame(height: 14)
+
+            if selection.count == 1 {
+                Button(action: { inspectFirstSelected() }) {
+                    Label("Inspect PDF", systemImage: "doc.text.magnifyingglass")
+                }
+                .nativeGlassButton(prominent: true)
+                .controlSize(.small)
+            }
+
+            Button(action: { appState.copyRowsAsCsv(ids: selection) }) {
+                Label("Copy CSV", systemImage: "doc.on.doc")
+            }
+            .nativeGlassButton()
+            .controlSize(.small)
+
+            Button(role: .destructive, action: {
+                appState.deleteRows(ids: selection)
+                selection.removeAll()
+            }) {
+                Label("Delete", systemImage: "trash")
+            }
+            .nativeGlassButton()
+            .controlSize(.small)
+
+            Button(action: { selection.removeAll() }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("Clear selection")
+        }
+        .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(Color(NSColor.controlBackgroundColor).opacity(0.65))
+        .nativeGlassSurface(in: Capsule(), interactive: true)
+        .shadow(color: .black.opacity(0.14), radius: 14, x: 0, y: 6)
     }
 
     // MARK: - Table Content
@@ -191,6 +257,7 @@ public struct ResultsGridView: View {
                 sourceFileColumn
                 insuranceColumns
             }
+            .tableStyle(.inset(alternatesRowBackgrounds: true))
             .contextMenu(forSelectionType: ExtractedRow.ID.self) { sel in
                 contextMenuContent(for: sel)
             } primaryAction: { sel in
@@ -204,6 +271,7 @@ public struct ResultsGridView: View {
                 sourceFileColumn
                 fitnessColumns
             }
+            .tableStyle(.inset(alternatesRowBackgrounds: true))
             .contextMenu(forSelectionType: ExtractedRow.ID.self) { sel in
                 contextMenuContent(for: sel)
             } primaryAction: { sel in
@@ -282,37 +350,16 @@ public struct ResultsGridView: View {
     private var footerBar: some View {
         HStack(spacing: 14) {
             let totalForTab = appState.rows.filter { $0.documentType == appState.activeDocType }.count
-            if searchText.isEmpty {
+            if appState.searchText.isEmpty {
                 Text("\(totalForTab) \(totalForTab == 1 ? "record" : "records")")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .monospacedDigit()
             } else {
                 Text("Showing \(filteredRows.count) of \(totalForTab) records")
                     .font(.caption)
                     .foregroundColor(.secondary)
-            }
-
-            if !selection.isEmpty {
-                Divider().frame(height: 12)
-                Text("\(selection.count) selected")
-                    .font(.caption)
-                    .fontWeight(.medium)
-                    .foregroundColor(.accentColor)
-
-                Button("Inspect") {
-                    inspectFirstSelected()
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .foregroundColor(.accentColor)
-
-                Button("Delete") {
-                    appState.deleteRows(ids: selection)
-                    selection.removeAll()
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .foregroundColor(.red)
+                    .monospacedDigit()
             }
 
             if appState.activeDocType == DocumentFields.insurance && totalPremium > 0 {
@@ -329,13 +376,13 @@ public struct ResultsGridView: View {
 
             Spacer()
 
-            Text("Double-click any cell to edit • Double-click row to verify PDF")
+            Text("Double-click cell to edit • Double-click row to verify PDF")
                 .font(.caption2)
-                .foregroundColor(.secondary.opacity(0.8))
+                .foregroundColor(.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background(Color(NSColor.controlBackgroundColor).opacity(0.45))
+        .background(.bar)
     }
 
     // MARK: - Context Menu & Helpers
@@ -398,6 +445,84 @@ public struct ResultsGridView: View {
             appState.addUrls(urls)
         }
         return true
+    }
+}
+
+// MARK: - Native Trailing Quick Inspector (macOS 14+)
+
+private struct NativeQuickInspectorModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    @ObservedObject var appState: AppState
+    let row: ExtractedRow?
+
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.inspector(isPresented: $isPresented) {
+                QuickRowInspectorView(appState: appState, row: row)
+                    .inspectorColumnWidth(min: 260, ideal: 300, max: 380)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct QuickRowInspectorView: View {
+    @ObservedObject var appState: AppState
+    let row: ExtractedRow?
+
+    var body: some View {
+        if let row {
+            let cols = DocumentFields.columns(for: row.documentType).filter { $0 != DocumentFields.sourceFile }
+            Form {
+                Section {
+                    LabeledContent("File", value: row.sourceFile)
+                    LabeledContent("Type", value: row.documentType)
+                    if !row.modelUsed.isEmpty {
+                        LabeledContent("Model", value: row.modelUsed)
+                    }
+                    HStack(spacing: 8) {
+                        Button(action: { appState.inspectingRow = row }) {
+                            Label("Verify PDF…", systemImage: "doc.text.magnifyingglass")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .nativeGlassButton(prominent: true)
+                        .controlSize(.small)
+
+                        Button(action: {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.sourcePath)])
+                        }) {
+                            Image(systemName: "folder")
+                        }
+                        .nativeGlassButton()
+                        .controlSize(.small)
+                        .help("Reveal PDF in Finder")
+                    }
+                    .padding(.top, 4)
+                } header: {
+                    Text("Document")
+                }
+
+                Section("Extracted Fields") {
+                    ForEach(cols, id: \.self) { field in
+                        TextField(
+                            field,
+                            text: Binding(
+                                get: { row[field] },
+                                set: { appState.updateValue(rowId: row.id, field: field, value: $0) }
+                            )
+                        )
+                    }
+                }
+            }
+            .formStyle(.grouped)
+        } else {
+            EmptyStateView(
+                icon: "sidebar.trailing",
+                title: "No Selection",
+                subtitle: "Select a policy row in the table to view or edit its fields here."
+            )
+        }
     }
 }
 

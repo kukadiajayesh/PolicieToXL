@@ -31,73 +31,60 @@ public struct IntakeView: View {
     // MARK: - Hero Drop Target (Empty State)
 
     private var heroDropCard: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(spacing: 10) {
+            Image(systemName: isTargeted ? "arrow.down.circle.fill" : "doc.badge.arrow.up")
+                .font(.system(size: 30, weight: .regular))
+                .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary)
+
+            Text(isTargeted ? "Drop PDFs or Folders to Extract" : "Drop Insurance or Vehicle Fitness PDFs")
+                .font(.headline)
+
+            Text("Drop individual PDFs or an entire folder — documents are classified automatically.")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+
+            if appState.geminiState == .noKey {
+                NativeGlassGroup(spacing: 10) {
+                    StatusPill("Gemini API Key required", color: .orange, systemImage: "key.fill", usesGlass: true)
+
+                    Button("Configure API Key…") {
+                        appState.selectedTab = .settings
+                    }
+                    .nativeGlassButton(prominent: true)
+                    .controlSize(.regular)
+                }
+                .padding(.top, 4)
+            } else {
+                NativeGlassGroup(spacing: 10) {
+                    Button(action: { appState.openPdfPicker() }) {
+                        Label("Select PDFs…", systemImage: "doc.badge.plus")
+                    }
+                    .nativeGlassButton(prominent: true)
+                    .controlSize(.regular)
+
+                    Button(action: { appState.openFolderPicker() }) {
+                        Label("Select Folder…", systemImage: "folder.badge.plus")
+                    }
+                    .nativeGlassButton()
+                    .controlSize(.regular)
+                }
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 158)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(isTargeted ? Color.accentColor.opacity(0.08) : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
                     isTargeted ? Color.accentColor : Color.secondary.opacity(0.28),
-                    style: StrokeStyle(lineWidth: isTargeted ? 2 : 1.5, dash: isTargeted ? [] : [7, 5])
+                    style: StrokeStyle(lineWidth: isTargeted ? 2 : 1.25, dash: isTargeted ? [] : [7, 5])
                 )
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(
-                            isTargeted
-                                ? Color.accentColor.opacity(0.08)
-                                : Color(NSColor.controlBackgroundColor).opacity(0.55)
-                        )
-                )
-
-            VStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill((isTargeted ? Color.accentColor : Color.secondary).opacity(0.12))
-                        .frame(width: 48, height: 48)
-                    Image(systemName: isTargeted ? "arrow.down.circle.fill" : "arrow.down.doc.fill")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundColor(isTargeted ? .accentColor : .secondary)
-                }
-
-                Text(isTargeted ? "Drop PDFs or Folders to Extract" : "Drag & Drop Insurance or Vehicle Fitness PDFs")
-                    .font(.headline)
-
-                Text("Drop individual PDFs or an entire folder — documents are classified automatically.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                if appState.geminiState == .noKey {
-                    HStack(spacing: 10) {
-                        Label("Gemini API Key required", systemImage: "key.fill")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-
-                        Button("Configure API Key…") {
-                            appState.selectedTab = .settings
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-                    .padding(.top, 4)
-                } else {
-                    HStack(spacing: 10) {
-                        Button(action: { appState.openPdfPicker() }) {
-                            Label("Select PDFs…", systemImage: "doc.badge.plus")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.regular)
-
-                        Button(action: { appState.openFolderPicker() }) {
-                            Label("Select Folder…", systemImage: "folder.badge.plus")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.regular)
-                    }
-                    .padding(.top, 4)
-                }
-            }
-            .padding(.vertical, 18)
-            .padding(.horizontal, 24)
-        }
-        .frame(height: 156)
-        .animation(.easeInOut(duration: 0.15), value: isTargeted)
+        )
+        .animation(.snappy(duration: 0.18), value: isTargeted)
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             handleDrop(providers)
         }
@@ -108,19 +95,12 @@ public struct IntakeView: View {
     private var compactDropBar: some View {
         HStack(spacing: 12) {
             Image(systemName: isTargeted ? "arrow.down.circle.fill" : "arrow.down.doc")
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundColor(isTargeted ? .accentColor : .secondary)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(isTargeted ? "Release to add PDFs to queue" : "Drop more PDFs or folders here")
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                if appState.geminiState == .noKey {
-                    Text("Gemini API key required to extract")
-                        .font(.caption2)
-                        .foregroundColor(.orange)
-                }
-            }
+            Text(isTargeted ? "Release to add PDFs to queue" : "Drop more PDFs or folders anywhere to extract")
+                .font(.subheadline)
+                .foregroundColor(isTargeted ? .accentColor : .secondary)
 
             Spacer()
 
@@ -128,40 +108,32 @@ public struct IntakeView: View {
                 Button("Configure API Key…") {
                     appState.selectedTab = .settings
                 }
-                .buttonStyle(.borderedProminent)
+                .nativeGlassButton(prominent: true)
                 .controlSize(.small)
             } else {
-                Button(action: { appState.openPdfPicker() }) {
-                    Label("Add PDFs…", systemImage: "doc.badge.plus")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                NativeGlassGroup(spacing: 8) {
+                    Button(action: { appState.openPdfPicker() }) {
+                        Label("Add PDFs…", systemImage: "doc.badge.plus")
+                    }
+                    .nativeGlassButton()
+                    .controlSize(.small)
 
-                Button(action: { appState.openFolderPicker() }) {
-                    Label("Add Folder…", systemImage: "folder.badge.plus")
+                    Button(action: { appState.openFolderPicker() }) {
+                        Label("Add Folder…", systemImage: "folder.badge.plus")
+                    }
+                    .nativeGlassButton()
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(
-                    isTargeted
-                        ? Color.accentColor.opacity(0.08)
-                        : Color(NSColor.controlBackgroundColor).opacity(0.65)
-                )
+        .padding(.vertical, 8)
+        .nativeGlassSurface(
+            in: RoundedRectangle(cornerRadius: 11, style: .continuous),
+            tint: isTargeted ? .accentColor : nil,
+            interactive: false
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    isTargeted ? Color.accentColor : Color.primary.opacity(0.09),
-                    style: StrokeStyle(lineWidth: isTargeted ? 1.5 : 1, dash: isTargeted ? [] : [5, 4])
-                )
-        )
-        .animation(.easeInOut(duration: 0.15), value: isTargeted)
+        .animation(.snappy(duration: 0.16), value: isTargeted)
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             handleDrop(providers)
         }
@@ -176,79 +148,72 @@ public struct IntakeView: View {
         let errors = appState.queue.filter { $0.status == .error }.count
         let done = appState.queue.filter { $0.status == .done }.count
 
-        return VStack(spacing: 8) {
-            HStack(spacing: 10) {
-                Button(action: { withAnimation(.easeInOut(duration: 0.18)) { isQueueExpanded.toggle() } }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: isQueueExpanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.secondary)
-                        Text("Queue")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                    }
-                }
-                .buttonStyle(.plain)
-
-                if extracting > 0 {
-                    StatusPill("\(extracting) reading", color: .blue)
-                }
-                if pending > 0 {
-                    StatusPill("\(pending) pending", color: .secondary)
-                }
-                if done > 0 {
-                    StatusPill("\(done) done", color: .green)
-                }
-                if errors > 0 {
-                    StatusPill("\(errors) failed", color: .red)
-                }
-
-                Spacer()
-
-                if errors > 0 {
-                    Button("Retry Failed") {
-                        appState.retryAllErrors()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-
-                if done > 0 {
-                    Button("Clear Done") {
-                        appState.clearDone()
-                    }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .foregroundColor(.secondary)
-                }
-            }
-
-            if appState.isExtracting || (done > 0 && done < total) {
-                ProgressView(value: Double(done + errors), total: Double(max(1, total)))
-                    .progressViewStyle(.linear)
-                    .tint(errors > 0 ? .orange : .accentColor)
-            }
-
-            if isQueueExpanded {
-                ScrollView {
-                    LazyVStack(spacing: 5) {
-                        ForEach(appState.queue) { item in
-                            QueueItemRow(item: item, appState: appState)
+        return SurfaceCard(padding: 10, cornerRadius: 11) {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button(action: { withAnimation(.snappy(duration: 0.18)) { isQueueExpanded.toggle() } }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: isQueueExpanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.secondary)
+                            Text("Queue")
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
                         }
                     }
+                    .buttonStyle(.plain)
+
+                    if extracting > 0 {
+                        StatusPill("\(extracting) reading", color: .blue)
+                    }
+                    if pending > 0 {
+                        StatusPill("\(pending) pending", color: .secondary)
+                    }
+                    if done > 0 {
+                        StatusPill("\(done) done", color: .green)
+                    }
+                    if errors > 0 {
+                        StatusPill("\(errors) failed", color: .red)
+                    }
+
+                    Spacer()
+
+                    if errors > 0 {
+                        Button("Retry Failed") {
+                            appState.retryAllErrors()
+                        }
+                        .nativeGlassButton()
+                        .controlSize(.small)
+                    }
+
+                    if done > 0 {
+                        Button("Clear Done") {
+                            appState.clearDone()
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .foregroundColor(.secondary)
+                    }
                 }
-                .frame(maxHeight: 132)
+
+                if appState.isExtracting || (done > 0 && done < total) {
+                    ProgressView(value: Double(done + errors), total: Double(max(1, total)))
+                        .progressViewStyle(.linear)
+                        .tint(errors > 0 ? .orange : .accentColor)
+                }
+
+                if isQueueExpanded {
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(appState.queue) { item in
+                                QueueItemRow(item: item, appState: appState)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 128)
+                }
             }
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(NSColor.controlBackgroundColor).opacity(0.6))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-        )
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -340,7 +305,7 @@ public struct QueueItemRow: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 12, weight: .medium))
                 }
-                .buttonStyle(.bordered)
+                .nativeGlassButton()
                 .controlSize(.mini)
                 .help("Retry extraction")
             }
@@ -356,13 +321,11 @@ public struct QueueItemRow: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isHovered ? Color.primary.opacity(0.05) : Color(NSColor.textBackgroundColor).opacity(0.55))
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isHovered ? Color.primary.opacity(0.05) : Color.clear)
         )
-        .onHover { hovering in
-            isHovered = hovering
-        }
+        .onHover { isHovered = $0 }
     }
 }

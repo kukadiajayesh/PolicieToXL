@@ -17,7 +17,6 @@ public struct HistoryView: View {
     }
 
     @ObservedObject var appState: AppState
-    @State private var searchText: String = ""
     @State private var docFilter: DocFilter = .all
     @State private var sortOption: SortOption = .newest
 
@@ -32,7 +31,7 @@ public struct HistoryView: View {
             result = result.filter { $0.documentType == DocumentFields.vehicleFitness }
         }
 
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = appState.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             result = result.filter { row in
                 if row.sourceFile.localizedCaseInsensitiveContains(query) { return true }
@@ -53,35 +52,9 @@ public struct HistoryView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Top Header
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Session History")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                    Text("\(appState.rows.count) \(appState.rows.count == 1 ? "document" : "documents") extracted in this session.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-
-                Picker("Sort", selection: $sortOption) {
-                    ForEach(SortOption.allCases) { opt in
-                        Text(opt.rawValue).tag(opt)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(width: 145)
-
-                SearchField("Search file, party, policy, reg…", text: $searchText)
-                    .frame(width: 230)
-            }
-
-            // Filter Pills
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
+            // Native Sub-Bar
+            HStack(spacing: 12) {
                 Picker("Filter", selection: $docFilter) {
                     ForEach(DocFilter.allCases) { filter in
                         Text(filterLabel(filter)).tag(filter)
@@ -93,12 +66,19 @@ public struct HistoryView: View {
 
                 Spacer()
 
-                if !filteredRows.isEmpty {
-                    Text("\(filteredRows.count) shown")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                Picker("Sort", selection: $sortOption) {
+                    ForEach(SortOption.allCases) { opt in
+                        Text(opt.rawValue).tag(opt)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 145)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+
+            Divider()
 
             if appState.rows.isEmpty {
                 EmptyStateView(
@@ -115,7 +95,7 @@ public struct HistoryView: View {
                     subtitle: "Try adjusting your search query or document type filter.",
                     actionTitle: "Reset Filters",
                     action: {
-                        searchText = ""
+                        appState.searchText = ""
                         docFilter = .all
                     }
                 )
@@ -142,14 +122,8 @@ public struct HistoryView: View {
                     }
                 }
                 .listStyle(.inset(alternatesRowBackgrounds: true))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                )
             }
         }
-        .padding(16)
     }
 
     private func filterLabel(_ filter: DocFilter) -> String {
@@ -180,13 +154,13 @@ private struct HistoryRowCard: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill((isInsurance ? Color.blue : Color.orange).opacity(0.14))
-                    .frame(width: 36, height: 36)
+                    .frame(width: 34, height: 34)
                 Image(systemName: isInsurance ? "shield.fill" : "car.fill")
-                    .font(.system(size: 16))
+                    .font(.system(size: 15))
                     .foregroundColor(isInsurance ? .blue : .orange)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(row.sourceFile)
                         .font(.subheadline)
@@ -237,7 +211,7 @@ private struct HistoryRowCard: View {
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundColor(.secondary)
 
-                HStack(spacing: 6) {
+                NativeGlassGroup(spacing: 6) {
                     if isHovered {
                         Button(action: {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.sourcePath)])
@@ -245,7 +219,7 @@ private struct HistoryRowCard: View {
                             Image(systemName: "folder")
                                 .font(.caption)
                         }
-                        .buttonStyle(.bordered)
+                        .nativeGlassButton()
                         .controlSize(.small)
                         .help("Reveal PDF in Finder")
 
@@ -253,7 +227,7 @@ private struct HistoryRowCard: View {
                             Image(systemName: "doc.on.doc")
                                 .font(.caption)
                         }
-                        .buttonStyle(.bordered)
+                        .nativeGlassButton()
                         .controlSize(.small)
                         .help("Copy Row as CSV")
                     }
@@ -262,12 +236,12 @@ private struct HistoryRowCard: View {
                         Label("Inspect", systemImage: "doc.text.magnifyingglass")
                             .font(.caption)
                     }
-                    .buttonStyle(.bordered)
+                    .nativeGlassButton()
                     .controlSize(.small)
                 }
             }
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
         .onHover { isHovered = $0 }
     }
 }

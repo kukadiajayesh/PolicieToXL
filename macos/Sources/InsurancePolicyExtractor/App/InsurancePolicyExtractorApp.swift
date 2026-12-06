@@ -17,8 +17,7 @@ public struct InsurancePolicyExtractorApp: App {
                     appDelegate.appState = appState
                 }
         }
-        .windowStyle(.titleBar)
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open PDFs…") {
@@ -152,6 +151,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        Task { @MainActor in
+            AppState.shared.applyAppearance()
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 

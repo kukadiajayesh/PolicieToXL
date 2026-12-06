@@ -10,10 +10,15 @@ public final class AppState: ObservableObject {
 
     // ── Navigation ──────────────────────────────────────────────────────────
     @Published public var selectedTab: NavigationTab = .extract
+    @Published public var searchText: String = ""
+    @Published public var isQuickInspectorPresented: Bool = false
 
     // ── Preferences (persisted via UserDefaults) ────────────────────────────
     @Published public var appearanceMode: AppearanceMode {
-        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "pdfxl.appearance") }
+        didSet {
+            UserDefaults.standard.set(appearanceMode.rawValue, forKey: "pdfxl.appearance")
+            applyAppearance()
+        }
     }
     @Published public var defaultExportFormat: ExportFormat {
         didSet { UserDefaults.standard.set(defaultExportFormat.rawValue, forKey: "pdfxl.exportFormat") }
@@ -81,8 +86,21 @@ public final class AppState: ObservableObject {
         }
 
         NotificationHelper.shared.requestAuthorization()
+        applyAppearance()
         Task {
             await checkGemini()
+        }
+    }
+
+    /// Syncs AppKit NSApp.appearance with the user's preference (nil = follow macOS System Appearance & Liquid Glass theme).
+    public func applyAppearance() {
+        switch appearanceMode {
+        case .system:
+            NSApp?.appearance = nil
+        case .light:
+            NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp?.appearance = NSAppearance(named: .darkAqua)
         }
     }
 

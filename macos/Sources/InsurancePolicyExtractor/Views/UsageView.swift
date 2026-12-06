@@ -50,18 +50,8 @@ public struct UsageView: View {
             VStack(alignment: .leading, spacing: 16) {
                 // Header
                 HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Gemini API Usage")
-                            .font(.title2)
-                            .fontWeight(.bold)
-                        HStack(spacing: 8) {
-                            Text("Pacific Day: \(snapshot.day)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            if !resetCountdown.isEmpty {
-                                StatusPill("Resets in \(resetCountdown)", color: .blue, systemImage: "clock")
-                            }
-                        }
+                    if !resetCountdown.isEmpty {
+                        StatusPill("Quota resets in \(resetCountdown)", color: .blue, systemImage: "clock", usesGlass: true)
                     }
 
                     Spacer()
@@ -69,7 +59,8 @@ public struct UsageView: View {
                     Button(action: refresh) {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
+                    .nativeGlassButton()
+                    .controlSize(.small)
                 }
 
                 // KPI Cards
@@ -104,7 +95,7 @@ public struct UsageView: View {
                             title: "No API Usage Recorded Today",
                             subtitle: "Extract a PDF policy or enable Folder Watcher to track requests, tokens, and rate-limit headroom here."
                         )
-                        .frame(minHeight: 220)
+                        .frame(minHeight: 240)
                     }
                 } else {
                     // Swift Charts Visualization
@@ -132,8 +123,8 @@ public struct UsageView: View {
                                     ),
                                     y: .value("Model", entry.model)
                                 )
-                                .foregroundStyle(chartMetric == .requests ? Color.blue.gradient : Color.purple.gradient)
-                                .cornerRadius(5)
+                                .foregroundStyle(chartMetric == .requests ? Color.accentColor.gradient : Color.purple.gradient)
+                                .cornerRadius(6)
                                 .annotation(position: .trailing) {
                                     Text(
                                         chartMetric == .requests
@@ -153,7 +144,7 @@ public struct UsageView: View {
                         }
                     }
 
-                    // Detailed Model Table
+                    // Detailed Model List
                     SurfaceCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Model Details")
@@ -184,15 +175,17 @@ public struct UsageView: View {
                                             Text("\(entry.requests) \(entry.requests == 1 ? "request" : "requests")")
                                                 .font(.subheadline)
                                                 .fontWeight(.semibold)
+                                                .monospacedDigit()
                                             Text("\(UIFormatters.formatTokens(entry.tokens)) tokens")
                                                 .font(.caption)
                                                 .foregroundColor(.secondary)
+                                                .monospacedDigit()
                                         }
                                     }
                                     .padding(10)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(Color(NSColor.textBackgroundColor).opacity(0.55))
+                                            .fill(Color.primary.opacity(0.03))
                                     )
                                 }
                             }
@@ -257,14 +250,14 @@ public struct StatCard: View {
     }
 
     public var body: some View {
-        SurfaceCard(padding: 14, cornerRadius: 11) {
+        SurfaceCard(padding: 14, cornerRadius: 12) {
             HStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .fill(color.opacity(0.14))
-                        .frame(width: 40, height: 40)
+                        .frame(width: 38, height: 38)
                     Image(systemName: icon)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundColor(color)
                 }
 
@@ -275,6 +268,7 @@ public struct StatCard: View {
                     Text(value)
                         .font(.title3)
                         .fontWeight(.bold)
+                        .monospacedDigit()
                     if !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.caption2)
