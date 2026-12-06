@@ -46,3 +46,11 @@ windows/**/obj/
 windows/**/TestResults/
 windows/publish/
 windows/installer/Output/
+
+# Swift / macOS build output
+macos/.build/
+macos/dist/
+
+# Test files in watched folder
+PDFs/Watcher/*.pdf
+

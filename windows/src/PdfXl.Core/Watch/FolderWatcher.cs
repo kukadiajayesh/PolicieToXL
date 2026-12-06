@@ -445,13 +445,18 @@ public sealed class FolderWatcher
         lock (_gate) rows = _pendingRows.ToList();
         if (rows.Count == 0) return;
         var tmp = excel + ".tmp.xlsx";
+        // ClosedXML reads the source stream again on SaveAs, so it must outlive the
+        // workbook. A copy in memory does, and doesn't hold the file open meanwhile.
+        using var source = new MemoryStream();
         try
         {
             XLWorkbook wb;
             if (File.Exists(excel))
             {
-                using var stream = new FileStream(excel, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                wb = new XLWorkbook(stream);
+                using (var file = new FileStream(excel, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    file.CopyTo(source);
+                source.Position = 0;
+                wb = new XLWorkbook(source);
             }
             else
             {

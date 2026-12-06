@@ -1,0 +1,19 @@
+You are a document parser. Look at this document image and determine if it is an 'Insurance' policy or a 'Vehicle Fitness' test. Extract the following fields based on the type. Return ONLY a valid JSON object — no markdown, no explanation, just the JSON.
+
+Required keys (use "" if not found or not applicable to the document type):
+  "Document Type"       – either "Insurance" or "Vehicle Fitness"
+  "Party Name"          – (Insurance) full name of the insured person or entity
+  "Insurance Company"   – (Insurance) full legal name of the insurer
+  "Policy No."          – (Insurance) policy number / ID
+  "Reg Number"          – (Insurance) vehicle registration number
+  "Type of Insurance"   – (Insurance) policy type as printed on the document
+  "Premium"             – (Insurance) total premium including GST, digits only
+  "Date Start"          – (Insurance) policy start date in DD/MM/YYYY
+  "End Date"            – (Insurance) policy end date in DD/MM/YYYY
+  "NCB (applied this yr)" – (Insurance) no-claim bonus percentage applied this year
+  "Vehicle No"          – (Fitness) vehicle registration number
+  "Date"                – (Fitness) fitness test/certificate issue date in DD/MM/YYYY
+  "Start Date"          – (Fitness) fitness validity start date in DD/MM/YYYY
+  "Expiry Date"         – (Fitness) fitness validity expiry date in DD/MM/YYYY
+
+Copy values exactly as printed in the image. If you cannot clearly read a field, use "" — never guess or invent a value.

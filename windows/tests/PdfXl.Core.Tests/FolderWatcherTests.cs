@@ -80,6 +80,24 @@ public class FolderWatcherTests
     }
 
     [Fact]
+    public async Task LaterPdfs_AreAppendedToTheExistingWorkbook()
+    {
+        var h = new Harness();
+        h.AddPdf("a.pdf");
+        await h.SettleAndTick();
+        h.AddPdf("b.pdf");
+        await h.SettleAndTick();
+
+        var s = h.Watcher.Status();
+        Assert.Equal("", s.LastError);
+        Assert.Equal(0, s.UnsavedRows);
+        using var wb = new XLWorkbook(h.Excel);
+        var ws = wb.Worksheet("Insurance");
+        Assert.Equal("a.pdf", ws.Cell(2, 10).GetString());
+        Assert.Equal("b.pdf", ws.Cell(3, 10).GetString());
+    }
+
+    [Fact]
     public async Task FitnessRows_GoToTheirOwnSheet_InSavedColumnOrder()
     {
         var h = new Harness();
