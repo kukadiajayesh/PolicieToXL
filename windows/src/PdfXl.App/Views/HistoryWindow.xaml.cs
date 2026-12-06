@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using PdfXl.App.Services;
 using PdfXl.App.ViewModels;
 using PdfXl.Core;
 using PdfXl.Core.History;
@@ -22,6 +23,7 @@ public partial class HistoryWindow : Window
     public HistoryWindow(MainViewModel vm)
     {
         InitializeComponent();
+        WindowChromeHelper.Attach(this);
         _vm = vm;
         Load();
     }

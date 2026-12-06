@@ -23,6 +23,68 @@ public sealed partial class MainViewModel : ObservableObject
     public AppServices Services { get; }
     public WatchViewModel Watch { get; }
 
+    // ── navigation (Windows 11 NavigationView) ───────────────────────────────
+    /// <summary>"extract" | "watch" | "history" | "usage" | "settings" | "logs"</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActivePageTitle), nameof(IsExtractPage))]
+    private string _activeNav = "extract";
+
+    public string ActivePageTitle => ActiveNav switch
+    {
+        "watch" => "Folder Watch",
+        "history" => "Task History",
+        "usage" => "Usage & Limits",
+        "settings" => "Settings",
+        "logs" => "Developer Logs",
+        _ => "Extract Policies",
+    };
+
+    public bool IsExtractPage => ActiveNav == "extract";
+
+    [RelayCommand]
+    private void Navigate(string nav)
+    {
+        ActiveNav = nav;
+        if (nav == "history") RefreshHistory();
+        else if (nav == "usage") RefreshUsage();
+    }
+
+    // ── inline history & usage collections ───────────────────────────────────
+    public sealed record HistoryEntryVm(HistoryTask Task, string Time, string TypeLabel, int Done, int Errors, bool IsLoaded)
+    {
+        public bool HasDone => Done > 0;
+        public bool HasErrors => Errors > 0;
+        public bool IsEmpty => Done == 0 && Errors == 0;
+        public string DoneText => $"{Done} done";
+        public string ErrorText => $"{Errors} failed";
+    }
+
+    public sealed record UsageLineVm(string Name, bool Current, string Rpm, string Tpm, string Rpd, string Tpd, string Left, string LeftKind, string? LeftTip);
+
+    public ObservableCollection<HistoryEntryVm> HistoryEntries { get; } = [];
+    public ObservableCollection<UsageLineVm> UsageLines { get; } = [];
+
+    [ObservableProperty] private int _historyCount;
+    [ObservableProperty] private string _totalRequestsToday = "0";
+    [ObservableProperty] private string _totalTokensToday = "0";
+
+    public bool HasHistory => HistoryCount > 0;
+
+    partial void OnHistoryCountChanged(int value) => OnPropertyChanged(nameof(HasHistory));
+
+    public void RefreshHistory()
+    {
+        var tasks = Services.History.Tasks.Reverse().ToList();
+        HistoryEntries.Clear();
+        foreach (var t in tasks)
+        {
+            var types = t.Rows.Select(r => r.Row.DocType).Distinct().ToList();
+            var label = types.Count > 1 ? "Mixed" : types.Count == 1 ? types[0] : "—";
+            HistoryEntries.Add(new HistoryEntryVm(t, t.Timestamp.ToLocalTime().ToString("g"), label, t.DoneCount, t.ErrorCount, LoadedTaskId == t.Id));
+        }
+        HistoryCount = tasks.Count;
+    }
+
     // ── toast ────────────────────────────────────────────────────────────────
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     [ObservableProperty] private string _toastText = "";
@@ -41,7 +103,7 @@ public sealed partial class MainViewModel : ObservableObject
     // ── Gemini ───────────────────────────────────────────────────────────────
     /// <summary>"checking" | "ok" | "no-key" | "error"</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsGeminiOk), nameof(IsChecking), nameof(IsNoKey), nameof(IsGeminiError), nameof(CanAddFiles), nameof(DropTitle), nameof(DropSubtitle))]
+    [NotifyPropertyChangedFor(nameof(IsGeminiOk), nameof(IsChecking), nameof(IsNoKey), nameof(IsGeminiError), nameof(HasGeminiIssue), nameof(GeminiStatusLabel), nameof(CanAddFiles), nameof(DropTitle), nameof(DropSubtitle))]
     private string _geminiState = "checking";
 
     [ObservableProperty] private string _geminiError = "";
@@ -56,6 +118,14 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsChecking => GeminiState == "checking";
     public bool IsNoKey => GeminiState == "no-key";
     public bool IsGeminiError => GeminiState == "error";
+    public bool HasGeminiIssue => IsNoKey || IsGeminiError;
+    public string GeminiStatusLabel => GeminiState switch
+    {
+        "ok" => "Gemini Ready",
+        "checking" => "Checking…",
+        "no-key" => "No API Key",
+        _ => "Gemini Error",
+    };
 
     // ── queue + results ─────────────────────────────────────────────────────
     public ObservableCollection<QueueItemVm> Queue { get; } = [];
@@ -83,6 +153,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsViewingSavedTask => LoadedTaskId is not null;
     public bool HasQueue => Queue.Count > 0;
     public bool HasRows => RowCount > 0;
+    public bool ShowCompactIntake => HasRows || HasQueue;
     public bool CanStartNewTask => !Busy && (RowCount > 0 || Queue.Count > 0);
     public bool CanCopy => !Busy && RowCount > 0;
     public string DropTitle => LoadedTaskId is not null ? "Viewing a saved task" : IsGeminiOk ? "Drag & drop PDFs here" : "";
@@ -98,11 +169,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Raised when the grid's columns must be rebuilt (tab or order changed).</summary>
     public event Action? ColumnsChanged;
 
-    // ── theme / dev options / logs ───────────────────────────────────────────
+    // ── theme / backdrop / dev options / logs ────────────────────────────────
     [ObservableProperty] private string _theme;
+    [ObservableProperty] private string _backdrop;
     [ObservableProperty] private bool _devOptions;
     public ObservableCollection<string> Logs { get; } = [];
 
+    public bool SupportsBackdrop => WindowChromeHelper.SupportsSystemBackdrop;
     public string ThemeLabel => Theme switch { "light" => "Light", "dark" => "Dark", _ => "System" };
     public string ThemeIcon => Theme switch { "light" => "sun", "dark" => "moon", _ => "monitor" };
 
@@ -112,6 +185,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Services = services;
         _theme = services.Theme;
+        _backdrop = services.Backdrop;
         _devOptions = services.DevOptions;
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); ToastVisible = false; };
         _geminiRetry.Tick += async (_, _) => { _geminiRetry.Stop(); await CheckGeminiAsync(false); };
@@ -119,8 +193,11 @@ public sealed partial class MainViewModel : ObservableObject
         Queue.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasQueue));
+            OnPropertyChanged(nameof(ShowCompactIntake));
             OnPropertyChanged(nameof(CanStartNewTask));
         };
+
+        RefreshHistory();
 
         foreach (var line in Log.Snapshot().TakeLast(100)) Logs.Add(line);
         Log.LineAdded += line => Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -138,10 +215,22 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ThemeIcon));
     }
 
+    partial void OnBackdropChanged(string value)
+    {
+        Services.Backdrop = value;
+        WindowChromeHelper.SetBackdrop(value);
+    }
+
     partial void OnDevOptionsChanged(bool value) => Services.DevOptions = value;
 
     [RelayCommand]
     private void CycleTheme() => Theme = ThemeManager.Next(Theme);
+
+    [RelayCommand]
+    private void SetTheme(string theme) => Theme = theme;
+
+    [RelayCommand]
+    private void SetBackdrop(string backdrop) => Backdrop = backdrop;
 
     [RelayCommand]
     private void Quit() => QuitRequested?.Invoke();
@@ -196,18 +285,28 @@ public sealed partial class MainViewModel : ObservableObject
             it.Error = null;
         }
         Watch.SetModel(value.Name);
+        RefreshUsage();
         MaybeRun();
     }
 
     /// <summary>Usage badges: "12/20" once the daily limit is known, "12 today" before that, "wait Ns" while blocked.</summary>
     public void RefreshUsage()
     {
-        if (Models.Count == 0) return;
+        if (Models.Count == 0)
+        {
+            UsageLines.Clear();
+            TotalRequestsToday = "0";
+            TotalTokensToday = "0";
+            return;
+        }
         Usage = Services.Usage.Snapshot(Models.Select(m => m.Name));
+        long totalRpd = 0, totalTpd = 0;
         foreach (var m in Models)
         {
             if (!Usage.Models.TryGetValue(m.Name, out var u)) continue;
             var used = u.Used["rpd"];
+            totalRpd += used;
+            totalTpd += u.Used.GetValueOrDefault("tpd");
             var lim = u.Limits.GetValueOrDefault("rpd");
             if (u.RetryIn > 0) { m.BadgeText = $"wait {u.RetryIn}s"; m.BadgeKind = "out"; }
             else if (lim > 0)
@@ -218,6 +317,35 @@ public sealed partial class MainViewModel : ObservableObject
             }
             else { m.BadgeText = used > 0 ? $"{used} today" : ""; m.BadgeKind = ""; }
         }
+        TotalRequestsToday = totalRpd.ToString("N0");
+        TotalTokensToday = totalTpd.ToString("N0");
+
+        static string Cell(ModelUsage u, string k)
+        {
+            var used = u.Used.GetValueOrDefault(k);
+            return u.Limits.TryGetValue(k, out var lim) && lim > 0 ? $"{used:N0} / {lim:N0}" : $"{used:N0}";
+        }
+
+        var current = SelectedModel?.Name;
+        var names = Models.Select(m => m.Name).OrderBy(n => n == current ? 0 : 1).ToList();
+        UsageLines.Clear();
+        foreach (var n in names)
+        {
+            var u = Usage.Models.GetValueOrDefault(n)
+                    ?? new ModelUsage(new Dictionary<string, long> { ["rpm"] = 0, ["tpm"] = 0, ["rpd"] = 0, ["tpd"] = 0 }, new Dictionary<string, long>(), 0);
+            string left, kind;
+            string? tip = null;
+            if (u.RetryIn > 0) { left = $"Blocked · retry in {u.RetryIn}s"; kind = "out"; }
+            else if (u.Limits.TryGetValue("rpd", out var lim) && lim > 0)
+            {
+                var l = Math.Max(0, lim - u.Used["rpd"]);
+                left = $"{l:N0} requests";
+                kind = l == 0 ? "out" : (double)l / lim < 0.2 ? "low" : "";
+            }
+            else { left = "Unknown"; kind = "unknown"; tip = "Not known until Google reports this model's daily limit"; }
+            UsageLines.Add(new UsageLineVm(n, n == current, Cell(u, "rpm"), Cell(u, "tpm"), Cell(u, "rpd"), Cell(u, "tpd"), left, kind, tip));
+        }
+
         OnPropertyChanged(nameof(Usage));
     }
 
@@ -369,6 +497,7 @@ public sealed partial class MainViewModel : ObservableObject
         // Matched by the task captured when the file was queued, so a result landing
         // after "Start new task" still updates the task it belongs to.
         Services.History.RecordResult(item.TaskId, item.Name, item.Id, result, result is null ? item.Error : null);
+        RefreshHistory();
     }
 
     [RelayCommand]
@@ -436,6 +565,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         RowCount = _rows.Count;
         OnPropertyChanged(nameof(HasRows));
+        OnPropertyChanged(nameof(ShowCompactIntake));
         OnPropertyChanged(nameof(CanStartNewTask));
         OnPropertyChanged(nameof(CanCopy));
     }
@@ -518,6 +648,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
         LoadedTaskId = task.Id;
         RefreshVisible();
+        RefreshHistory();
+        ActiveNav = "extract";
         Flash($"Loaded {task.Rows.Count} result{(task.Rows.Count == 1 ? "" : "s")}" + (task.ErrorCount > 0 ? $" ({task.ErrorCount} failed)." : "."));
     }
 
@@ -525,6 +657,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         Services.History.Clear();
         StartNewTask();
+        RefreshHistory();
     }
 
     /// <summary>Edits from the verify window: update the row and its history entry.</summary>

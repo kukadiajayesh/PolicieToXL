@@ -47,6 +47,7 @@ public partial class App : Application
         }
 
         _services = new AppServices();
+        WindowChromeHelper.SetBackdrop(_services.Backdrop);
         ThemeManager.Apply(_services.Theme);
         ThemeManager.WatchSystem();
 
@@ -113,7 +114,17 @@ public partial class App : Application
         {
             _window!.Show();
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            var origTheme = vm.Theme;
+            var origBackdrop = vm.Backdrop;
             foreach (var theme in ThemeManager.Order) vm.Theme = theme;
+            foreach (var backdrop in WindowChromeHelper.BackdropOrder) vm.Backdrop = backdrop;
+            vm.Theme = origTheme;
+            vm.Backdrop = origBackdrop;
+            foreach (var nav in new[] { "extract", "watch", "history", "usage", "settings", "logs" })
+            {
+                vm.NavigateCommand.Execute(nav);
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            }
             foreach (var w in new Window[] { new SettingsWindow(vm), new HistoryWindow(vm), new UsageWindow(vm) })
             {
                 w.Owner = _window;

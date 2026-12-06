@@ -49,6 +49,10 @@ public sealed class Glyph : Viewbox
         ["external"] = new("M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6", false),
         ["power"] = new("M12 2v10 M18.4 6.6a9 9 0 1 1-12.77.04", false),
         ["dot"] = new("M7,12 A5,5 0 1 0 17,12 A5,5 0 1 0 7,12 Z", true),
+        ["terminal"] = new("m4 17 6-6-6-6 M12 19h8", false),
+        ["trash"] = new("M3 6h18 M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6 M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2", false),
+        ["info"] = new("M2,12 A10,10 0 1 0 22,12 A10,10 0 1 0 2,12 Z M12 16v-4 M12 8h.01", false),
+        ["key"] = new("M2 18v3c0 .6.4 1 1 1h4v-3h3v-3h2l1.4-1.4a6.5 6.5 0 1 0-4-4Z M16.5 7.5h.01", false),
     };
 
     private static readonly Dictionary<string, Geometry?> Parsed = new();

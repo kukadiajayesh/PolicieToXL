@@ -9,17 +9,19 @@ public static class ThemeManager
     public static readonly string[] Order = ["system", "light", "dark"];
 
     private static string _preference = "system";
+    private static bool _isDark;
     private static ResourceDictionary? _current;
 
     public static string Preference => _preference;
+    public static bool IsDark => _isDark;
 
     public static event Action? Changed;
 
     public static void Apply(string preference)
     {
         _preference = Order.Contains(preference) ? preference : "system";
-        var dark = _preference == "dark" || (_preference == "system" && SystemPrefersDark());
-        var dict = new ResourceDictionary { Source = new Uri($"pack://application:,,,/Themes/{(dark ? "Dark" : "Light")}.xaml") };
+        _isDark = _preference == "dark" || (_preference == "system" && SystemPrefersDark());
+        var dict = new ResourceDictionary { Source = new Uri($"pack://application:,,,/Themes/{(_isDark ? "Dark" : "Light")}.xaml") };
         var merged = Application.Current.Resources.MergedDictionaries;
         if (_current is not null) merged.Remove(_current);
         merged.Insert(0, dict);

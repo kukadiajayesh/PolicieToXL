@@ -4,505 +4,1030 @@
         xmlns:app="clr-namespace:PdfXl.App"
         xmlns:vm="clr-namespace:PdfXl.App.ViewModels"
         Title="Insurance Policy Extractor"
-        Width="1280" Height="860" MinWidth="900" MinHeight="600"
+        Width="1280" Height="840" MinWidth="920" MinHeight="600"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
         FontFamily="{StaticResource UiFont}" FontSize="13"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
-    <!-- Last grid column: delete row / open the verify view. -->
+    <!-- Last grid column: verify PDF & delete row -->
     <DataTemplate x:Key="RowActionsTemplate">
-      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <Button Style="{StaticResource IconBtn}" ToolTip="Delete row"
-                Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                CommandParameter="{Binding}">
-          <app:Glyph Kind="x" Size="14" />
-        </Button>
-        <Button Style="{StaticResource IconBtn}" ToolTip="Preview PDF with all extracted fields"
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+        <Button Style="{StaticResource IconBtn}" ToolTip="Verify PDF with highlighted fields"
                 Visibility="{Binding CanPreview, Converter={StaticResource BoolVis}}"
                 Click="OnPreviewRow">
           <app:Glyph Kind="search" Size="13" />
         </Button>
+        <Button Style="{StaticResource IconBtn}" ToolTip="Delete row"
+                Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                CommandParameter="{Binding}">
+          <app:Glyph Kind="trash" Size="13" />
+        </Button>
       </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="RowNumberTemplate">
-      <TextBlock Text="{Binding Number}" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <TextBlock Text="{Binding Number}" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" />
     </DataTemplate>
   </Window.Resources>
 
   <Grid x:Name="Root">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Margin="24,18,24,24" MaxWidth="1500">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="224" />
+      <ColumnDefinition Width="*" />
+    </Grid.ColumnDefinitions>
 
-        <!-- ── Top bar ─────────────────────────────────────────────── -->
-        <DockPanel Margin="0,0,0,16" LastChildFill="False">
-          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-            <Image Source="pack://application:,,,/Assets/icon.png" Width="40" Height="40" Margin="0,0,12,0" />
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="Insurance Policy Extractor" Style="{StaticResource H1}" />
-              <TextBlock Text="Policy and fitness PDFs → Excel, read by Google Gemini." Style="{StaticResource MutedText}" />
-            </StackPanel>
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <!-- LEFT: Windows 11 NavigationView Pane (transparent for Mica/Acrylic) -->
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <DockPanel Grid.Column="0" Background="Transparent" Margin="0,4,0,8">
+      <!-- App identity -->
+      <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,8,14,16">
+        <Image Source="pack://application:,,,/Assets/icon.png" Width="28" Height="28" Margin="0,0,10,0"
+               RenderOptions.BitmapScalingMode="HighQuality" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Policy Extractor" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource Text}" />
+          <TextBlock Text="PDFs to Excel · Gemini" FontSize="11" Foreground="{DynamicResource Muted}" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Footer items (pinned to bottom, WinUI 3 FooterMenuItems) -->
+      <StackPanel DockPanel.Dock="Bottom">
+        <Border Height="1" Background="{DynamicResource Line}" Margin="12,8,12,8" />
+
+        <!-- Developer Logs (visible when DevOptions is on) -->
+        <RadioButton GroupName="MainNav" Style="{StaticResource NavItem}"
+                     Visibility="{Binding DevOptions, Converter={StaticResource BoolVis}}"
+                     IsChecked="{Binding ActiveNav, Converter={StaticResource EqualsBool}, ConverterParameter=logs, Mode=OneWay}"
+                     Command="{Binding NavigateCommand}" CommandParameter="logs">
+          <StackPanel Orientation="Horizontal">
+            <app:Glyph Kind="terminal" Size="15" Margin="0,0,11,0" />
+            <TextBlock Text="Logs" VerticalAlignment="Center" />
           </StackPanel>
+        </RadioButton>
+
+        <!-- Settings -->
+        <RadioButton GroupName="MainNav" Style="{StaticResource NavItem}"
+                     IsChecked="{Binding ActiveNav, Converter={StaticResource EqualsBool}, ConverterParameter=settings, Mode=OneWay}"
+                     Command="{Binding NavigateCommand}" CommandParameter="settings">
+          <DockPanel>
+            <Ellipse DockPanel.Dock="Right" Width="7" Height="7" Fill="{DynamicResource Red}" VerticalAlignment="Center"
+                     Visibility="{Binding HasGeminiIssue, Converter={StaticResource BoolVis}}"
+                     ToolTip="Gemini API key or connection needs attention" />
+            <StackPanel Orientation="Horizontal">
+              <app:Glyph Kind="settings" Size="15" Margin="0,0,11,0" />
+              <TextBlock Text="Settings" VerticalAlignment="Center" />
+            </StackPanel>
+          </DockPanel>
+        </RadioButton>
+
+        <!-- Compact theme + quit footer strip -->
+        <Grid Margin="8,8,8,2">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <Button Style="{StaticResource BtnGhost}" Command="{Binding CycleThemeCommand}" HorizontalContentAlignment="Left"
+                  ToolTip="Cycle theme (System / Light / Dark)" Padding="8,5">
+            <StackPanel Orientation="Horizontal">
+              <app:Glyph Kind="{Binding ThemeIcon}" Size="14" Foreground="{DynamicResource TextSecondary}" Margin="0,0,8,0" />
+              <TextBlock Text="{Binding ThemeLabel}" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="1" Style="{StaticResource IconBtn}" Command="{Binding QuitCommand}"
+                  ToolTip="Quit — also stops folder watcher">
+            <app:Glyph Kind="power" Size="14" />
+          </Button>
+        </Grid>
+      </StackPanel>
+
+      <!-- Primary navigation items -->
+      <StackPanel>
+        <TextBlock Text="WORKSPACE" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" Margin="16,0,12,6" />
+
+        <RadioButton GroupName="MainNav" Style="{StaticResource NavItem}"
+                     IsChecked="{Binding ActiveNav, Converter={StaticResource EqualsBool}, ConverterParameter=extract, Mode=OneWay}"
+                     Command="{Binding NavigateCommand}" CommandParameter="extract">
+          <DockPanel>
+            <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Background="{DynamicResource NavSelected}"
+                    Visibility="{Binding HasRows, Converter={StaticResource BoolVis}}">
+              <TextBlock Text="{Binding RowCount}" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+            </Border>
+            <StackPanel Orientation="Horizontal">
+              <app:Glyph Kind="upload" Size="15" Margin="0,0,11,0" />
+              <TextBlock Text="Extract" VerticalAlignment="Center" />
+            </StackPanel>
+          </DockPanel>
+        </RadioButton>
+
+        <RadioButton GroupName="MainNav" Style="{StaticResource NavItem}"
+                     IsChecked="{Binding ActiveNav, Converter={StaticResource EqualsBool}, ConverterParameter=watch, Mode=OneWay}"
+                     Command="{Binding NavigateCommand}" CommandParameter="watch">
+          <DockPanel>
+            <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Background="{DynamicResource RedSoft}"
+                    Visibility="{Binding Watch.HasFailed, Converter={StaticResource BoolVis}}">
+              <TextBlock Text="{Binding Watch.FailedCount}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Red}" />
+            </Border>
+            <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Background="{DynamicResource GreenSoft}"
+                    Visibility="{Binding Watch.Enabled, Converter={StaticResource BoolVis}}">
+              <StackPanel Orientation="Horizontal">
+                <app:Glyph Kind="dot" Size="6" Foreground="{DynamicResource Green}" Margin="0,0,4,0" />
+                <TextBlock Text="ON" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Green}" />
+              </StackPanel>
+            </Border>
+            <StackPanel Orientation="Horizontal">
+              <app:Glyph Kind="folder" Size="15" Margin="0,0,11,0" />
+              <TextBlock Text="Folder Watch" VerticalAlignment="Center" />
+            </StackPanel>
+          </DockPanel>
+        </RadioButton>
+
+        <RadioButton GroupName="MainNav" Style="{StaticResource NavItem}"
+                     IsChecked="{Binding ActiveNav, Converter={StaticResource EqualsBool}, ConverterParameter=history, Mode=OneWay}"
+                     Command="{Binding NavigateCommand}" CommandParameter="history">
+          <DockPanel>
+            <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Background="{DynamicResource NavSelected}"
+                    Visibility="{Binding HasHistory, Converter={StaticResource BoolVis}}">
+              <TextBlock Text="{Binding HistoryCount}" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+            </Border>
+            <StackPanel Orientation="Horizontal">
+              <app:Glyph Kind="history" Size="15" Margin="0,0,11,0" />
+              <TextBlock Text="History" VerticalAlignment="Center" />
+            </StackPanel>
+          </DockPanel>
+        </RadioButton>
+
+        <RadioButton GroupName="MainNav" Style="{StaticResource NavItem}"
+                     IsChecked="{Binding ActiveNav, Converter={StaticResource EqualsBool}, ConverterParameter=usage, Mode=OneWay}"
+                     Command="{Binding NavigateCommand}" CommandParameter="usage">
+          <StackPanel Orientation="Horizontal">
+            <app:Glyph Kind="gauge" Size="15" Margin="0,0,11,0" />
+            <TextBlock Text="Usage &amp; Limits" VerticalAlignment="Center" />
+          </StackPanel>
+        </RadioButton>
+      </StackPanel>
+    </DockPanel>
+
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <!-- RIGHT: Rounded Windows 11 Content Layer                             -->
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <Border Grid.Column="1" Background="{DynamicResource Layer}" BorderBrush="{DynamicResource Line}"
+            BorderThickness="1,1,0,0" CornerRadius="8,0,0,0">
+      <DockPanel>
+
+        <!-- Persistent Top Command Bar -->
+        <DockPanel DockPanel.Dock="Top" Margin="24,16,24,12" LastChildFill="False">
+          <TextBlock x:Name="PageHeaderTitle" DockPanel.Dock="Left" Text="{Binding ActivePageTitle}"
+                     Style="{StaticResource PageTitle}" MouseLeftButtonUp="OnPageTitleTap" />
+
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button Command="{Binding CycleThemeCommand}" Margin="0,0,8,0" ToolTip="Theme (click to change)">
+            <!-- Gemini Status Pill -->
+            <Button Style="{StaticResource BtnGhost}" Click="OnStatusPillClick" Padding="9,4" Margin="0,0,8,0"
+                    ToolTip="Gemini API status (click for details)">
               <StackPanel Orientation="Horizontal">
-                <app:Glyph Kind="{Binding ThemeIcon}" Margin="0,0,6,0" />
-                <TextBlock Text="{Binding ThemeLabel}" />
+                <Ellipse Width="7" Height="7" Margin="0,0,7,0" VerticalAlignment="Center">
+                  <Ellipse.Style>
+                    <Style TargetType="Ellipse">
+                      <Setter Property="Fill" Value="{DynamicResource Muted}" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsGeminiOk}" Value="True">
+                          <Setter Property="Fill" Value="{DynamicResource Green}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsNoKey}" Value="True">
+                          <Setter Property="Fill" Value="{DynamicResource Amber}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsGeminiError}" Value="True">
+                          <Setter Property="Fill" Value="{DynamicResource Red}" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Ellipse.Style>
+                </Ellipse>
+                <TextBlock Text="{Binding GeminiStatusLabel}" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button Click="OnOpenHistory" Margin="0,0,8,0" ToolTip="Task history">
+
+            <!-- Model Selector Dropdown (when Gemini is ready) -->
+            <Grid Visibility="{Binding IsGeminiOk, Converter={StaticResource BoolVis}}" Margin="0,0,8,0">
+              <ToggleButton x:Name="ModelButton" Style="{StaticResource ToggleBtn}" MinWidth="200"
+                            IsChecked="{Binding ModelListOpen, Mode=TwoWay}" IsEnabled="{Binding CanAddFiles}"
+                            ToolTip="Select Gemini model (sends PDFs to Google AI)">
+                <DockPanel>
+                  <app:Glyph DockPanel.Dock="Right" Kind="chevron-down" Size="12" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondary}" />
+                  <app:Glyph DockPanel.Dock="Right" Kind="star" Size="11" Foreground="{DynamicResource Amber}" Margin="6,0,0,0"
+                             ToolTip="Recommended"
+                             Visibility="{Binding SelectedModel.Recommended, Converter={StaticResource BoolVis}, FallbackValue=Collapsed}" />
+                  <TextBlock Text="{Binding SelectedModel.Name, FallbackValue='Select model'}" FontSize="12.5" VerticalAlignment="Center" />
+                </DockPanel>
+              </ToggleButton>
+              <Popup IsOpen="{Binding ModelListOpen, Mode=TwoWay}" PlacementTarget="{Binding ElementName=ModelButton}"
+                     Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="4">
+                <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                        CornerRadius="6" Padding="4" MinWidth="{Binding ActualWidth, ElementName=ModelButton}">
+                  <Border.Effect>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.25" />
+                  </Border.Effect>
+                  <ListBox ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" MaxHeight="340"
+                           Foreground="{DynamicResource Text}">
+                    <ListBox.ItemTemplate>
+                      <DataTemplate DataType="{x:Type vm:ModelItemVm}">
+                        <DockPanel>
+                          <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Margin="10,0,0,0"
+                                  ToolTip="Requests sent today"
+                                  Visibility="{Binding HasBadge, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="{Binding BadgeText}" FontSize="11" />
+                          </Border>
+                          <app:Glyph DockPanel.Dock="Right" Kind="star" Size="11" Foreground="{DynamicResource Amber}" Margin="6,0,0,0"
+                                     Visibility="{Binding Recommended, Converter={StaticResource BoolVis}}" />
+                          <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                        </DockPanel>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
+                </Border>
+              </Popup>
+            </Grid>
+
+            <!-- Quick Add PDFs button (on Extract page) -->
+            <Button Style="{StaticResource BtnPrimary}" Command="{Binding PickFilesCommand}"
+                    IsEnabled="{Binding CanAddFiles}"
+                    Visibility="{Binding IsExtractPage, Converter={StaticResource BoolVis}}"
+                    ToolTip="Choose PDF files to extract">
               <StackPanel Orientation="Horizontal">
-                <app:Glyph Kind="history" Margin="0,0,6,0" />
-                <TextBlock Text="History" />
-              </StackPanel>
-            </Button>
-            <Button Click="OnOpenSettings" ToolTip="Settings" Margin="0,0,8,0">
-              <StackPanel Orientation="Horizontal">
-                <app:Glyph Kind="settings" Margin="0,0,6,0" />
-                <TextBlock Text="Settings" />
-              </StackPanel>
-            </Button>
-            <Button Style="{StaticResource BtnGhost}" Command="{Binding QuitCommand}"
-                    ToolTip="Quit — also stops watching the folder">
-              <StackPanel Orientation="Horizontal">
-                <app:Glyph Kind="power" Margin="0,0,6,0" />
-                <TextBlock Text="Quit" />
+                <app:Glyph Kind="plus" Size="13" Margin="0,0,6,0" />
+                <TextBlock Text="Add PDFs" />
               </StackPanel>
             </Button>
           </StackPanel>
         </DockPanel>
 
-        <!-- ── 1 · Add PDFs ────────────────────────────────────────── -->
-        <Border Style="{StaticResource Card}">
-          <StackPanel>
-            <DockPanel Margin="0,0,0,12" LastChildFill="False">
-              <TextBlock DockPanel.Dock="Left" Text="1 · Add policy PDFs" Style="{StaticResource H2}" />
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="Engine: Gemini (Google AI)" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <!-- ═════════════════════════════════════════════════════════════ -->
+        <!-- PAGE HOST                                                     -->
+        <!-- ═════════════════════════════════════════════════════════════ -->
+        <Grid Margin="24,0,24,20">
 
-                <TextBlock Text="Checking…" Style="{StaticResource MutedText}" VerticalAlignment="Center"
-                           Visibility="{Binding IsChecking, Converter={StaticResource BoolVis}}" />
+          <!-- ── 1. EXTRACT PAGE ──────────────────────────────────────── -->
+          <Grid Visibility="{Binding ActiveNav, Converter={StaticResource EqualsVis}, ConverterParameter=extract}">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
+              <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-                <StackPanel Orientation="Horizontal" Visibility="{Binding IsNoKey, Converter={StaticResource BoolVis}}">
-                  <app:Glyph Kind="alert-circle" Foreground="{DynamicResource Red}" Margin="0,0,4,0" />
-                  <TextBlock Text="No API key" Foreground="{DynamicResource Red}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                  <Button Click="OnOpenSettings">
-                    <StackPanel Orientation="Horizontal">
-                      <app:Glyph Kind="settings" Size="13" Margin="0,0,6,0" />
-                      <TextBlock Text="Add key in Settings" />
-                    </StackPanel>
-                  </Button>
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Visibility="{Binding IsGeminiError, Converter={StaticResource BoolVis}}">
-                  <app:Glyph Kind="alert-circle" Foreground="{DynamicResource Red}" Margin="0,0,4,0" />
-                  <TextBlock Text="{Binding GeminiError}" ToolTip="{Binding GeminiError}" Foreground="{DynamicResource Red}"
-                             MaxWidth="360" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
-                  <Button Content="Retry" Command="{Binding RetryGeminiCommand}" />
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Visibility="{Binding IsGeminiOk, Converter={StaticResource BoolVis}}">
-                  <Grid>
-                    <ToggleButton x:Name="ModelButton" Style="{StaticResource ToggleBtn}" MinWidth="230"
-                                  IsChecked="{Binding ModelListOpen, Mode=TwoWay}" IsEnabled="{Binding CanAddFiles}">
-                      <DockPanel>
-                        <app:Glyph DockPanel.Dock="Right" Kind="chevron-down" Margin="8,0,0,0" />
-                        <app:Glyph DockPanel.Dock="Right" Kind="star" Size="11" Foreground="{DynamicResource Amber}" Margin="6,0,0,0"
-                                   ToolTip="Recommended"
-                                   Visibility="{Binding SelectedModel.Recommended, Converter={StaticResource BoolVis}, FallbackValue=Collapsed}" />
-                        <TextBlock Text="{Binding SelectedModel.Name, FallbackValue='Select model'}" />
-                      </DockPanel>
-                    </ToggleButton>
-                    <Popup IsOpen="{Binding ModelListOpen, Mode=TwoWay}" PlacementTarget="{Binding ElementName=ModelButton}"
-                           Placement="Bottom" StaysOpen="False" AllowsTransparency="True" VerticalOffset="4">
-                      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                              CornerRadius="10" Padding="4" MinWidth="{Binding ActualWidth, ElementName=ModelButton}">
-                        <ListBox ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}" MaxHeight="360"
-                                 Foreground="{DynamicResource Text}">
-                          <ListBox.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:ModelItemVm}">
-                              <DockPanel>
-                                <Border DockPanel.Dock="Right" Style="{StaticResource Badge}" Margin="10,0,0,0"
-                                        ToolTip="Requests sent by this app today (/ daily limit, once Google has reported it)"
-                                        Visibility="{Binding HasBadge, Converter={StaticResource BoolVis}}">
-                                  <TextBlock Text="{Binding BadgeText}" FontSize="11" />
-                                </Border>
-                                <app:Glyph DockPanel.Dock="Right" Kind="star" Size="11" Foreground="{DynamicResource Amber}" Margin="6,0,0,0"
-                                           Visibility="{Binding Recommended, Converter={StaticResource BoolVis}}" />
-                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                              </DockPanel>
-                            </DataTemplate>
-                          </ListBox.ItemTemplate>
-                        </ListBox>
-                      </Border>
-                    </Popup>
-                  </Grid>
-                  <Button Click="OnOpenUsage" Margin="8,0,0,0" ToolTip="Gemini usage and limits per model">
-                    <StackPanel Orientation="Horizontal">
-                      <app:Glyph Kind="gauge" Size="13" Margin="0,0,6,0" />
-                      <TextBlock Text="Usage" />
-                    </StackPanel>
-                  </Button>
-                  <StackPanel Orientation="Horizontal" Margin="12,0,0,0" ToolTip="Gemini reads each document on Google's servers.">
-                    <app:Glyph Kind="cloud" Size="13" Foreground="{DynamicResource Muted}" Margin="0,0,4,0" />
-                    <TextBlock Text="sends PDFs to Google" Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+            <!-- Status InfoBars (No Key / Gemini Error / Viewing Saved Task) -->
+            <StackPanel Grid.Row="0">
+              <Border Style="{StaticResource InfoBarWarn}" Margin="0,0,0,10"
+                      Visibility="{Binding IsNoKey, Converter={StaticResource BoolVis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Add API key"
+                          Command="{Binding NavigateCommand}" CommandParameter="settings" />
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <app:Glyph Kind="alert-circle" Size="15" Foreground="{DynamicResource Amber}" Margin="0,0,10,0" />
+                    <TextBlock Text="No Gemini API key configured. Add a key in Settings to extract policy PDFs."
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
                   </StackPanel>
-                </StackPanel>
-              </StackPanel>
-            </DockPanel>
+                </DockPanel>
+              </Border>
 
-            <!-- Drop zone -->
-            <Border x:Name="DropZone" AllowDrop="True" CornerRadius="12" BorderThickness="2" Padding="20,22" Cursor="Hand"
-                    BorderBrush="{DynamicResource Line}" Background="{DynamicResource Panel2}"
+              <Border Style="{StaticResource InfoBarError}" Margin="0,0,0,10"
+                      Visibility="{Binding IsGeminiError, Converter={StaticResource BoolVis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="Retry" Command="{Binding RetryGeminiCommand}" Margin="10,0,0,0" />
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <app:Glyph Kind="alert-circle" Size="15" Foreground="{DynamicResource Red}" Margin="0,0,10,0" />
+                    <TextBlock Text="{Binding GeminiError}" ToolTip="{Binding GeminiError}" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <Border Style="{StaticResource InfoBar}" Margin="0,0,0,10"
+                      Visibility="{Binding IsViewingSavedTask, Converter={StaticResource BoolVis}}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Start New Task"
+                          Command="{Binding StartNewTaskCommand}" />
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <app:Glyph Kind="info" Size="15" Foreground="{DynamicResource Accent}" Margin="0,0,10,0" />
+                    <TextBlock Text="Viewing a saved task from history. Edits are saved automatically; start a new task to add more PDFs."
+                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+
+            <!-- Drop Zone: Full welcoming card when empty; sleek compact bar once queue/rows exist -->
+            <Border x:Name="DropZone" Grid.Row="1" AllowDrop="True" CornerRadius="6" BorderThickness="1.5" Cursor="Hand"
+                    Margin="0,0,0,12"
                     DragEnter="OnDragOver" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop"
                     MouseLeftButtonUp="OnDropZoneClick">
               <Border.Style>
                 <Style TargetType="Border">
+                  <Setter Property="Background" Value="{DynamicResource Panel}" />
+                  <Setter Property="BorderBrush" Value="{DynamicResource ControlBorder}" />
+                  <Setter Property="Padding" Value="24,26" />
                   <Style.Triggers>
+                    <DataTrigger Binding="{Binding ShowCompactIntake}" Value="True">
+                      <Setter Property="Padding" Value="14,10" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding Dragging}" Value="True">
-                      <Setter Property="BorderBrush" Value="{DynamicResource Brand}" />
+                      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                      <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
                     </DataTrigger>
                     <DataTrigger Binding="{Binding CanAddFiles}" Value="False">
-                      <Setter Property="Opacity" Value="0.75" />
+                      <Setter Property="Opacity" Value="0.65" />
                     </DataTrigger>
                   </Style.Triggers>
                 </Style>
               </Border.Style>
-              <StackPanel HorizontalAlignment="Center">
-                <app:Glyph Kind="upload" Size="26" Foreground="{DynamicResource Brand}" HorizontalAlignment="Center" Margin="0,0,0,8" />
-                <TextBlock Text="{Binding DropTitle}" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center"
-                           Visibility="{Binding DropTitle, Converter={StaticResource HasValueVis}}" />
-                <TextBlock Text="{Binding DropSubtitle}" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,2,0,0" />
-                <Button HorizontalAlignment="Center" Margin="0,10,0,0" Click="OnPickFolder"
-                        Visibility="{Binding CanAddFiles, Converter={StaticResource BoolVis}}">
-                  <StackPanel Orientation="Horizontal">
-                    <app:Glyph Kind="folder" Margin="0,0,6,0" />
-                    <TextBlock Text="Pick a folder" />
+
+              <Grid>
+                <!-- Empty / Hero Intake -->
+                <StackPanel HorizontalAlignment="Center"
+                            Visibility="{Binding ShowCompactIntake, Converter={StaticResource BoolVis}, ConverterParameter=invert}">
+                  <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource AccentSoft}"
+                          HorizontalAlignment="Center" Margin="0,0,0,10">
+                    <app:Glyph Kind="upload" Size="20" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding DropTitle}" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Center"
+                             Visibility="{Binding DropTitle, Converter={StaticResource HasValueVis}}" />
+                  <TextBlock Text="{Binding DropSubtitle}" Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0"
+                              Visibility="{Binding CanAddFiles, Converter={StaticResource BoolVis}}">
+                    <Button Style="{StaticResource BtnPrimary}" Command="{Binding PickFilesCommand}" Margin="0,0,8,0">
+                      <StackPanel Orientation="Horizontal">
+                        <app:Glyph Kind="file" Size="13" Margin="0,0,6,0" />
+                        <TextBlock Text="Browse PDFs" />
+                      </StackPanel>
+                    </Button>
+                    <Button Click="OnPickFolder">
+                      <StackPanel Orientation="Horizontal">
+                        <app:Glyph Kind="folder" Size="13" Margin="0,0,6,0" />
+                        <TextBlock Text="Pick a folder" />
+                      </StackPanel>
+                    </Button>
                   </StackPanel>
-                </Button>
-                <Button HorizontalAlignment="Center" Margin="0,10,0,0" Command="{Binding StartNewTaskCommand}"
-                        Visibility="{Binding IsViewingSavedTask, Converter={StaticResource BoolVis}}">
-                  <StackPanel Orientation="Horizontal">
-                    <app:Glyph Kind="square-plus" Margin="0,0,6,0" />
-                    <TextBlock Text="Start New Task" />
+                </StackPanel>
+
+                <!-- Compact Intake Strip (when rows/queue exist) -->
+                <DockPanel Visibility="{Binding ShowCompactIntake, Converter={StaticResource BoolVis}}">
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                              Visibility="{Binding CanAddFiles, Converter={StaticResource BoolVis}}">
+                    <Button Click="OnPickFolder" Margin="8,0,0,0">
+                      <StackPanel Orientation="Horizontal">
+                        <app:Glyph Kind="folder" Size="13" Margin="0,0,6,0" />
+                        <TextBlock Text="Add folder" />
+                      </StackPanel>
+                    </Button>
                   </StackPanel>
-                </Button>
-              </StackPanel>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <app:Glyph Kind="upload" Size="16" Foreground="{DynamicResource Accent}" Margin="0,0,10,0" />
+                    <TextBlock Text="Drop more PDFs here or click to browse" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock Text=" · PDFs are sent to Google Gemini" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                  </StackPanel>
+                </DockPanel>
+              </Grid>
             </Border>
 
-            <!-- Queue -->
-            <DockPanel Margin="0,12,0,0" Visibility="{Binding HasQueue, Converter={StaticResource BoolVis}}">
-              <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Clear" VerticalAlignment="Top"
-                      Command="{Binding StartNewTaskCommand}" IsEnabled="{Binding CanStartNewTask}" Margin="10,0,0,0" />
-              <ItemsControl ItemsSource="{Binding Queue}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="{x:Type vm:QueueItemVm}">
-                    <Border Width="250" Margin="0,0,10,10" Padding="10,8" CornerRadius="10" BorderThickness="1"
-                            BorderBrush="{DynamicResource Line}">
+            <!-- Active Queue Strip -->
+            <Border Grid.Row="2" Style="{StaticResource Card}" Padding="12,10" Margin="0,0,0,12"
+                    Visibility="{Binding HasQueue, Converter={StaticResource BoolVis}}">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Clear queue" VerticalAlignment="Top"
+                        Command="{Binding StartNewTaskCommand}" IsEnabled="{Binding CanStartNewTask}" Margin="10,0,0,0" />
+                <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl ItemsSource="{Binding Queue}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type vm:QueueItemVm}">
+                        <Border Width="244" Margin="0,0,8,8" Padding="10,8" CornerRadius="4" BorderThickness="1"
+                                BorderBrush="{DynamicResource Line}">
+                          <Border.Style>
+                            <Style TargetType="Border">
+                              <Setter Property="Background" Value="{DynamicResource Panel2}" />
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding Status}" Value="{x:Static vm:ItemStatus.Reading}">
+                                  <Setter Property="Background" Value="{DynamicResource InfoBg}" />
+                                  <Setter Property="BorderBrush" Value="{DynamicResource InfoBorder}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Status}" Value="{x:Static vm:ItemStatus.Done}">
+                                  <Setter Property="Background" Value="{DynamicResource OkBg}" />
+                                  <Setter Property="BorderBrush" Value="{DynamicResource OkBorder}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Status}" Value="{x:Static vm:ItemStatus.Error}">
+                                  <Setter Property="Background" Value="{DynamicResource ErrBg}" />
+                                  <Setter Property="BorderBrush" Value="{DynamicResource ErrBorder}" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </Border.Style>
+                          <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" VerticalAlignment="Top" ToolTip="Remove"
+                                    MinWidth="22" MinHeight="22" Padding="3"
+                                    Command="{Binding DataContext.RemoveItemCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                    CommandParameter="{Binding}">
+                              <app:Glyph Kind="x" Size="11" />
+                            </Button>
+                            <app:Glyph DockPanel.Dock="Left" Kind="file" Size="16" VerticalAlignment="Top" Margin="0,2,8,0"
+                                       Foreground="{DynamicResource TextSecondary}" />
+                            <StackPanel>
+                              <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Text="{Binding StatusLabel}" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+                                <ProgressBar IsIndeterminate="True" Width="56" Height="3" Margin="8,0,0,0" VerticalAlignment="Center"
+                                             Foreground="{DynamicResource Accent}" Background="Transparent" BorderThickness="0"
+                                             Visibility="{Binding IsReading, Converter={StaticResource BoolVis}}" />
+                              </StackPanel>
+                              <TextBlock Text="{Binding ModelLine}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
+                                         Visibility="{Binding ModelLine, Converter={StaticResource HasValueVis}}" />
+                              <TextBlock Text="{Binding Error}" ToolTip="{Binding Error}" FontSize="11" Foreground="{DynamicResource Red}"
+                                         TextWrapping="Wrap" MaxHeight="32" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
+                                         Visibility="{Binding HasError, Converter={StaticResource BoolVis}}" />
+                              <StackPanel Orientation="Horizontal" Margin="0,5,0,0" Visibility="{Binding IsError, Converter={StaticResource BoolVis}}">
+                                <Button Content="Retry" Padding="8,2" MinHeight="24" FontSize="11.5"
+                                        Command="{Binding DataContext.RetryItemCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        CommandParameter="{Binding}" />
+                                <Button Style="{StaticResource IconBtn}" ToolTip="Copy error" Margin="4,0,0,0" MinHeight="24" MinWidth="24"
+                                        Command="{Binding DataContext.CopyErrorCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        CommandParameter="{Binding}">
+                                  <app:Glyph Kind="copy" Size="11" />
+                                </Button>
+                              </StackPanel>
+                            </StackPanel>
+                          </DockPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </DockPanel>
+            </Border>
+
+            <!-- Results Workspace (fills remaining height!) -->
+            <Border Grid.Row="3" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}"
+                    BorderThickness="1" CornerRadius="6" Padding="0">
+              <DockPanel>
+                <!-- Results Command Bar -->
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="14,10">
+                  <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock Text="Results" Style="{StaticResource H2}" />
+                      <Border Style="{StaticResource Badge}" Margin="8,0,0,0"
+                              Visibility="{Binding HasRows, Converter={StaticResource BoolVis}}">
+                        <TextBlock Text="{Binding RowCount}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                      </Border>
+
+                      <!-- Document Type Pivot Tabs (shown when batch has mixed types) -->
+                      <StackPanel Orientation="Horizontal" Margin="16,0,0,0"
+                                  Visibility="{Binding HasMixedTypes, Converter={StaticResource BoolVis}}">
+                        <RadioButton GroupName="ResultTabs" Style="{StaticResource PivotTab}" Margin="0,0,4,0"
+                                     IsChecked="{Binding ActiveType, Converter={StaticResource EqualsBool}, ConverterParameter=Insurance, Mode=OneWay}"
+                                     Command="{Binding ShowTabCommand}" CommandParameter="Insurance">
+                          <TextBlock>
+                            <Run Text="Insurance " />
+                            <Run Text="{Binding InsuranceCount, StringFormat=({0}), Mode=OneWay}" Foreground="{DynamicResource Muted}" />
+                          </TextBlock>
+                        </RadioButton>
+                        <RadioButton GroupName="ResultTabs" Style="{StaticResource PivotTab}"
+                                     IsChecked="{Binding ActiveType, Converter={StaticResource EqualsBool}, ConverterParameter='Vehicle Fitness', Mode=OneWay}"
+                                     Command="{Binding ShowTabCommand}" CommandParameter="Vehicle Fitness">
+                          <TextBlock>
+                            <Run Text="Vehicle Fitness " />
+                            <Run Text="{Binding FitnessCount, StringFormat=({0}), Mode=OneWay}" Foreground="{DynamicResource Muted}" />
+                          </TextBlock>
+                        </RadioButton>
+                      </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button Style="{StaticResource BtnGhost}" Command="{Binding StartNewTaskCommand}"
+                              IsEnabled="{Binding CanStartNewTask}" Margin="0,0,6,0" ToolTip="Clear current results and start fresh">
+                        <StackPanel Orientation="Horizontal">
+                          <app:Glyph Kind="square-plus" Size="13" Margin="0,0,6,0" />
+                          <TextBlock Text="New Task" />
+                        </StackPanel>
+                      </Button>
+                      <Button Style="{StaticResource BtnGhost}" Command="{Binding ResetColumnsCommand}" Margin="0,0,6,0"
+                              ToolTip="Restore default column order"
+                              Visibility="{Binding HasCustomColumnOrder, Converter={StaticResource BoolVis}}">
+                        <StackPanel Orientation="Horizontal">
+                          <app:Glyph Kind="reset" Size="13" Margin="0,0,6,0" />
+                          <TextBlock Text="Reset columns" />
+                        </StackPanel>
+                      </Button>
+                      <Button Style="{StaticResource BtnPrimary}" Command="{Binding CopyAllCommand}" IsEnabled="{Binding CanCopy}"
+                              ToolTip="Copy rows as tab-separated text — paste straight into Excel">
+                        <StackPanel Orientation="Horizontal">
+                          <app:Glyph Kind="copy" Size="13" Margin="0,0,6,0" />
+                          <TextBlock Text="Copy for Excel" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+
+                <!-- Empty State / DataGrid -->
+                <Grid>
+                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
+                              Visibility="{Binding HasRows, Converter={StaticResource BoolVis}, ConverterParameter=invert}">
+                    <app:Glyph Kind="file" Size="28" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                    <TextBlock Text="No extracted rows yet" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" />
+                    <TextBlock Text="Drop policy or vehicle fitness PDFs above. Every cell is editable before copying to Excel."
+                               Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                  </StackPanel>
+
+                  <DataGrid x:Name="ResultsGrid" ItemsSource="{Binding VisibleRows}" BorderThickness="0"
+                            Visibility="{Binding HasRows, Converter={StaticResource BoolVis}}"
+                            ColumnReordered="OnColumnReordered" MouseMove="OnGridMouseMove" MouseLeave="OnGridMouseLeave"
+                            VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                            ScrollViewer.CanContentScroll="True" />
+                </Grid>
+              </DockPanel>
+            </Border>
+          </Grid>
+
+          <!-- ── 2. FOLDER WATCH PAGE ─────────────────────────────────── -->
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Visibility="{Binding ActiveNav, Converter={StaticResource EqualsVis}, ConverterParameter=watch}">
+            <StackPanel DataContext="{Binding Watch}" MaxWidth="920" HorizontalAlignment="Left" Width="880">
+              <!-- Master Toggle SettingsCard -->
+              <Border Style="{StaticResource SettingsCard}">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Margin="0,0,14,0" CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
+                            Visibility="{Binding Enabled, Converter={StaticResource BoolVis}}">
                       <Border.Style>
                         <Style TargetType="Border">
-                          <Setter Property="Background" Value="{DynamicResource Panel2}" />
+                          <Setter Property="Background" Value="{DynamicResource GreenSoft}" />
+                          <Setter Property="TextElement.Foreground" Value="{DynamicResource Green}" />
                           <Style.Triggers>
-                            <DataTrigger Binding="{Binding Status}" Value="{x:Static vm:ItemStatus.Reading}">
-                              <Setter Property="Background" Value="{DynamicResource BrandSoft}" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Status}" Value="{x:Static vm:ItemStatus.Done}">
-                              <Setter Property="Background" Value="{DynamicResource GreenSoft}" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding Status}" Value="{x:Static vm:ItemStatus.Error}">
-                              <Setter Property="Background" Value="{DynamicResource RedSoft}" />
+                            <DataTrigger Binding="{Binding PillWarn}" Value="True">
+                              <Setter Property="Background" Value="{DynamicResource AmberSoft}" />
+                              <Setter Property="TextElement.Foreground" Value="{DynamicResource Amber}" />
                             </DataTrigger>
                           </Style.Triggers>
                         </Style>
                       </Border.Style>
-                      <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" VerticalAlignment="Top" ToolTip="Remove"
-                                Command="{Binding DataContext.RemoveItemCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                CommandParameter="{Binding}">
-                          <app:Glyph Kind="x" Size="12" />
-                        </Button>
-                        <app:Glyph DockPanel.Dock="Left" Kind="file" Size="18" VerticalAlignment="Top" Margin="0,2,8,0"
-                                   Foreground="{DynamicResource Muted}" />
-                        <StackPanel>
-                          <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                          <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                            <TextBlock Text="{Binding StatusLabel}" FontSize="11" Foreground="{DynamicResource Muted}" />
-                            <ProgressBar IsIndeterminate="True" Width="50" Height="3" Margin="8,0,0,0" VerticalAlignment="Center"
-                                         Foreground="{DynamicResource Brand}" Background="Transparent" BorderThickness="0"
-                                         Visibility="{Binding IsReading, Converter={StaticResource BoolVis}}" />
-                          </StackPanel>
-                          <TextBlock Text="{Binding ModelLine}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
-                                     Visibility="{Binding ModelLine, Converter={StaticResource HasValueVis}}" />
-                          <TextBlock Text="{Binding Error}" ToolTip="{Binding Error}" FontSize="11" Foreground="{DynamicResource Red}"
-                                     TextWrapping="Wrap" MaxHeight="32" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"
-                                     Visibility="{Binding HasError, Converter={StaticResource BoolVis}}" />
-                          <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding IsError, Converter={StaticResource BoolVis}}">
-                            <Button Content="Retry" Padding="10,3"
-                                    Command="{Binding DataContext.RetryItemCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                    CommandParameter="{Binding}" />
-                            <Button Style="{StaticResource IconBtn}" ToolTip="Copy error" Margin="4,0,0,0"
-                                    Command="{Binding DataContext.CopyErrorCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                    CommandParameter="{Binding}">
-                              <app:Glyph Kind="copy" Size="12" />
-                            </Button>
-                          </StackPanel>
-                        </StackPanel>
-                      </DockPanel>
+                      <StackPanel Orientation="Horizontal">
+                        <app:Glyph Kind="dot" Size="7" Margin="0,0,5,0" />
+                        <TextBlock Text="{Binding Pill}" FontSize="11.5" FontWeight="SemiBold" />
+                      </StackPanel>
                     </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </DockPanel>
-          </StackPanel>
-        </Border>
-
-        <!-- ── Auto-extract from a folder ─────────────────────────── -->
-        <Border Style="{StaticResource Card}" DataContext="{Binding Watch}">
-          <StackPanel>
-            <DockPanel LastChildFill="False">
-              <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                <app:Glyph Kind="folder" Size="15" Margin="0,0,8,0" />
-                <TextBlock Text="Auto-extract from a folder" Style="{StaticResource H2}" />
-                <Border Margin="10,0,0,0" CornerRadius="10" Padding="8,2" VerticalAlignment="Center"
-                        Visibility="{Binding Enabled, Converter={StaticResource BoolVis}}">
-                  <Border.Style>
-                    <Style TargetType="Border">
-                      <Setter Property="Background" Value="{DynamicResource GreenSoft}" />
-                      <Setter Property="TextElement.Foreground" Value="{DynamicResource Green}" />
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding PillWarn}" Value="True">
-                          <Setter Property="Background" Value="{DynamicResource AmberSoft}" />
-                          <Setter Property="TextElement.Foreground" Value="{DynamicResource Amber}" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </Border.Style>
-                  <StackPanel Orientation="Horizontal">
-                    <app:Glyph Kind="dot" Size="8" Margin="0,0,5,0" />
-                    <TextBlock Text="{Binding Pill}" FontSize="11" FontWeight="SemiBold" />
+                    <CheckBox Style="{StaticResource FluentToggleSwitch}"
+                              IsChecked="{Binding Enabled, Mode=OneWay}"
+                              IsEnabled="{Binding CanToggle}"
+                              Command="{Binding ToggleCommand}"
+                              ToolTip="{Binding ToggleTip}" ToolTipService.ShowOnDisabled="True" />
                   </StackPanel>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <app:Glyph Kind="folder" Size="18" Foreground="{DynamicResource Accent}" Margin="0,0,14,0" />
+                    <StackPanel>
+                      <TextBlock Text="Auto-extract from a folder" FontWeight="SemiBold" FontSize="14" />
+                      <TextBlock Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,16,0"
+                                 Text="Automatically extract new PDFs and append rows to separate Insurance &amp; Vehicle Fitness sheets. Keeps running in the notification area when closed." />
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <!-- Live Status InfoBar -->
+              <Border Style="{StaticResource InfoBar}" Margin="0,4,0,8"
+                      Visibility="{Binding Enabled, Converter={StaticResource BoolVis}}">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <app:Glyph Kind="info" Size="14" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
+                    <TextBlock TextWrapping="Wrap">
+                      <Run Text="{Binding StatusLine, Mode=OneWay}" FontWeight="SemiBold" />
+                      <Run Text="{Binding StatusDetail, Mode=OneWay}" Foreground="{DynamicResource TextSecondary}" />
+                    </TextBlock>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding HasLastError, Converter={StaticResource BoolVis}}">
+                    <app:Glyph Kind="alert-circle" Size="14" Foreground="{DynamicResource Red}" Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding LastError}" Style="{StaticResource ErrorText}" />
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding HasFailed, Converter={StaticResource BoolVis}}">
+                    <app:Glyph Kind="alert-circle" Size="14" Foreground="{DynamicResource Red}" Margin="0,0,8,0" />
+                    <TextBlock Text="{Binding FailedText}" Foreground="{DynamicResource Red}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Button Content="Retry failed" Padding="10,3" MinHeight="26" Command="{Binding RetryFailedCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Text="Folders &amp; Output" Style="{StaticResource SectionLabel}" />
+
+              <!-- PDF Folder Card -->
+              <Border Style="{StaticResource SettingsCard}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <app:Glyph Kind="folder" Size="16" Foreground="{DynamicResource TextSecondary}" Margin="0,0,12,0" />
+                  <TextBlock Grid.Column="1" Text="PDF folder" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBox x:Name="WatchFolderBox" Grid.Column="2" Margin="0,0,8,0"
+                           Text="{Binding FolderText, UpdateSourceTrigger=PropertyChanged}" LostFocus="OnWatchFolderCommit" KeyDown="OnWatchBoxKey" />
+                  <Button Grid.Column="3" Margin="0,0,6,0" Command="{Binding BrowseFolderCommand}" Content="Browse" />
+                  <Button Grid.Column="4" Style="{StaticResource IconBtn}" ToolTip="Open folder in Explorer"
+                          Command="{Binding OpenTargetCommand}" CommandParameter="folder">
+                    <app:Glyph Kind="external" Size="14" />
+                  </Button>
+                </Grid>
+              </Border>
+
+              <!-- Excel File Card -->
+              <Border Style="{StaticResource SettingsCard}">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <app:Glyph Kind="file" Size="16" Foreground="{DynamicResource TextSecondary}" Margin="0,0,12,0" />
+                  <TextBlock Grid.Column="1" Text="Excel workbook" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <TextBox x:Name="WatchExcelBox" Grid.Column="2" Margin="0,0,8,0"
+                           Text="{Binding ExcelText, UpdateSourceTrigger=PropertyChanged}" LostFocus="OnWatchExcelCommit" KeyDown="OnWatchBoxKey"
+                           ToolTip="Defaults to “Extracted Policies.xlsx” inside the watched folder" />
+                  <Button Grid.Column="3" Margin="0,0,6,0" Command="{Binding BrowseExcelCommand}" Content="Browse" />
+                  <Button Grid.Column="4" Style="{StaticResource IconBtn}" ToolTip="Open Excel file"
+                          Command="{Binding OpenTargetCommand}" CommandParameter="excel">
+                    <app:Glyph Kind="external" Size="14" />
+                  </Button>
+                </Grid>
+              </Border>
+
+              <!-- Activity Log -->
+              <StackPanel Visibility="{Binding Enabled, Converter={StaticResource BoolVis}}">
+                <TextBlock Text="Recent Activity" Style="{StaticResource SectionLabel}" />
+                <Border Style="{StaticResource Card}" Padding="14,10">
+                  <ItemsControl ItemsSource="{Binding Events}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="{x:Type vm:WatchEventVm}">
+                        <DockPanel Margin="0,4" ToolTip="{Binding Detail}">
+                          <app:Glyph x:Name="Ico" DockPanel.Dock="Left" Kind="alert-circle" Size="13" Foreground="{DynamicResource Red}" Margin="0,0,10,0" />
+                          <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="12,0,0,0" />
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="460" />
+                          </StackPanel>
+                        </DockPanel>
+                        <DataTemplate.Triggers>
+                          <DataTrigger Binding="{Binding Kind}" Value="done">
+                            <Setter TargetName="Ico" Property="Kind" Value="check" />
+                            <Setter TargetName="Ico" Property="Foreground" Value="{DynamicResource Green}" />
+                          </DataTrigger>
+                          <DataTrigger Binding="{Binding Kind}" Value="paused">
+                            <Setter TargetName="Ico" Property="Kind" Value="pause" />
+                            <Setter TargetName="Ico" Property="Foreground" Value="{DynamicResource Amber}" />
+                          </DataTrigger>
+                        </DataTemplate.Triggers>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
                 </Border>
               </StackPanel>
-              <Button DockPanel.Dock="Right" Command="{Binding ToggleCommand}" IsEnabled="{Binding CanToggle}" ToolTip="{Binding ToggleTip}"
-                      ToolTipService.ShowOnDisabled="True">
-                <Button.Style>
-                  <Style TargetType="Button" BasedOn="{StaticResource BtnPrimary}">
-                    <Style.Triggers>
-                      <DataTrigger Binding="{Binding Enabled}" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource Panel2}" />
-                        <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
-                        <Setter Property="Foreground" Value="{DynamicResource Text}" />
-                      </DataTrigger>
-                    </Style.Triggers>
-                  </Style>
-                </Button.Style>
+            </StackPanel>
+          </ScrollViewer>
+
+          <!-- ── 3. HISTORY PAGE ──────────────────────────────────────── -->
+          <DockPanel Visibility="{Binding ActiveNav, Converter={StaticResource EqualsVis}, ConverterParameter=history}">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" LastChildFill="False">
+              <TextBlock DockPanel.Dock="Left" Text="Click any past batch to load and edit its extracted rows."
+                         Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+              <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Click="OnClearHistory"
+                      Visibility="{Binding HasHistory, Converter={StaticResource BoolVis}}">
                 <StackPanel Orientation="Horizontal">
-                  <app:Glyph Kind="{Binding ToggleIcon}" Margin="0,0,6,0" />
-                  <TextBlock Text="{Binding ToggleText}" />
+                  <app:Glyph Kind="trash" Size="13" Margin="0,0,6,0" />
+                  <TextBlock Text="Clear history" />
                 </StackPanel>
               </Button>
             </DockPanel>
-            <TextBlock Style="{StaticResource MutedText}" Margin="0,8,0,12"
-                       Text="New PDFs dropped into this folder are extracted automatically and added to the Excel file — Insurance and Vehicle Fitness go to separate sheets. PDFs already listed in the file are skipped. Keeps running in the notification area when the window is closed." />
-            <Grid>
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-              </Grid.RowDefinitions>
-              <TextBlock Text="PDF folder" VerticalAlignment="Center" Margin="0,0,12,8" Foreground="{DynamicResource Muted}" />
-              <TextBox x:Name="WatchFolderBox" Grid.Column="1" Margin="0,0,8,8"
-                       Text="{Binding FolderText, UpdateSourceTrigger=PropertyChanged}" LostFocus="OnWatchFolderCommit" KeyDown="OnWatchBoxKey" />
-              <Button Grid.Column="2" Margin="0,0,8,8" Command="{Binding BrowseFolderCommand}">
-                <StackPanel Orientation="Horizontal">
-                  <app:Glyph Kind="folder" Margin="0,0,6,0" />
-                  <TextBlock Text="Browse" />
-                </StackPanel>
-              </Button>
-              <Button Grid.Column="3" Margin="0,0,0,8" Style="{StaticResource BtnGhost}" ToolTip="Open folder"
-                      Command="{Binding OpenTargetCommand}" CommandParameter="folder">
-                <app:Glyph Kind="external" />
-              </Button>
 
-              <TextBlock Grid.Row="1" Text="Excel file" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource Muted}" />
-              <TextBox x:Name="WatchExcelBox" Grid.Row="1" Grid.Column="1" Margin="0,0,8,0"
-                       Text="{Binding ExcelText, UpdateSourceTrigger=PropertyChanged}" LostFocus="OnWatchExcelCommit" KeyDown="OnWatchBoxKey"
-                       ToolTip="Defaults to “Extracted Policies.xlsx” in the folder" />
-              <Button Grid.Row="1" Grid.Column="2" Margin="0,0,8,0" Command="{Binding BrowseExcelCommand}">
-                <StackPanel Orientation="Horizontal">
-                  <app:Glyph Kind="file" Margin="0,0,6,0" />
-                  <TextBlock Text="Browse" />
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="8">
+              <Grid>
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
+                            Visibility="{Binding HasHistory, Converter={StaticResource BoolVis}, ConverterParameter=invert}">
+                  <app:Glyph Kind="history" Size="28" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                  <TextBlock Text="No tasks yet" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" />
+                  <TextBlock Text="Each batch of uploaded PDFs is saved here automatically." Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,4,0,0" />
                 </StackPanel>
-              </Button>
-              <Button Grid.Row="1" Grid.Column="3" Style="{StaticResource BtnGhost}" ToolTip="Open Excel file"
-                      Command="{Binding OpenTargetCommand}" CommandParameter="excel">
-                <app:Glyph Kind="external" />
-              </Button>
-            </Grid>
 
-            <StackPanel Margin="0,12,0,0" Visibility="{Binding Enabled, Converter={StaticResource BoolVis}}">
-              <TextBlock TextWrapping="Wrap">
-                <Run Text="{Binding StatusLine, Mode=OneWay}" />
-                <Run Text="{Binding StatusDetail, Mode=OneWay}" Foreground="{DynamicResource Muted}" />
+                <ListBox x:Name="HistoryList" ItemsSource="{Binding HistoryEntries}" SelectionMode="Single"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         Visibility="{Binding HasHistory, Converter={StaticResource BoolVis}}"
+                         MouseLeftButtonUp="OnHistoryPick" KeyDown="OnHistoryKey">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="2,2">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                          <Border Style="{StaticResource Badge}" Background="{DynamicResource AccentSoft}" Margin="6,0,0,0"
+                                  Visibility="{Binding IsLoaded, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="Loaded" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold" />
+                          </Border>
+                          <Border Style="{StaticResource Badge}" Background="{DynamicResource GreenSoft}" Margin="6,0,0,0"
+                                  Visibility="{Binding HasDone, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="{Binding DoneText}" Foreground="{DynamicResource Green}" FontSize="11" FontWeight="SemiBold" />
+                          </Border>
+                          <Border Style="{StaticResource Badge}" Background="{DynamicResource RedSoft}" Margin="6,0,0,0"
+                                  Visibility="{Binding HasErrors, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource Red}" FontSize="11" FontWeight="SemiBold" />
+                          </Border>
+                          <Border Style="{StaticResource Badge}" Background="{DynamicResource NavSelected}" Margin="6,0,0,0"
+                                  Visibility="{Binding IsEmpty, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="Empty" Foreground="{DynamicResource Muted}" FontSize="11" />
+                          </Border>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                          <app:Glyph Kind="history" Size="14" Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
+                          <TextBlock Text="{Binding Time}" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding TypeLabel}" Foreground="{DynamicResource Muted}" Margin="14,0,0,0" />
+                        </StackPanel>
+                      </DockPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Grid>
+            </Border>
+          </DockPanel>
+
+          <!-- ── 4. USAGE & LIMITS PAGE ───────────────────────────────── -->
+          <DockPanel Visibility="{Binding ActiveNav, Converter={StaticResource EqualsVis}, ConverterParameter=usage}">
+            <!-- Summary Metric Cards -->
+            <UniformGrid DockPanel.Dock="Top" Columns="3" Margin="0,0,0,12">
+              <Border Style="{StaticResource MetricCard}" Margin="0,0,8,0">
+                <StackPanel>
+                  <TextBlock Text="Active Model" FontSize="12" Foreground="{DynamicResource Muted}" />
+                  <TextBlock Text="{Binding SelectedModel.Name, FallbackValue='—'}" FontSize="16" FontWeight="SemiBold"
+                             TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource MetricCard}" Margin="4,0,4,0">
+                <StackPanel>
+                  <TextBlock Text="Requests Today" FontSize="12" Foreground="{DynamicResource Muted}" />
+                  <TextBlock Text="{Binding TotalRequestsToday}" FontSize="18" FontWeight="SemiBold" Margin="0,4,0,0" />
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource MetricCard}" Margin="8,0,0,0">
+                <StackPanel>
+                  <TextBlock Text="Tokens Today" FontSize="12" Foreground="{DynamicResource Muted}" />
+                  <TextBlock Text="{Binding TotalTokensToday}" FontSize="18" FontWeight="SemiBold" Margin="0,4,0,0" />
+                </StackPanel>
+              </Border>
+            </UniformGrid>
+
+            <!-- Quota Note InfoBar -->
+            <Border DockPanel.Dock="Top" Style="{StaticResource InfoBar}" Margin="0,0,0,12">
+              <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource TextSecondary}">
+                Counts track requests sent by this app today (resets at midnight Pacific time). Daily limits appear once Google reports them in a rate-limit response. View full quota on
+                <Hyperlink NavigateUri="https://aistudio.google.com/usage" RequestNavigate="OnExternalLink" Foreground="{DynamicResource Accent}">Google AI Studio</Hyperlink>.
               </TextBlock>
-              <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding HasLastError, Converter={StaticResource BoolVis}}">
-                <app:Glyph Kind="alert-circle" Foreground="{DynamicResource Red}" Margin="0,0,6,0" />
-                <TextBlock Text="{Binding LastError}" Style="{StaticResource ErrorText}" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding HasFailed, Converter={StaticResource BoolVis}}">
-                <app:Glyph Kind="alert-circle" Foreground="{DynamicResource Red}" Margin="0,0,6,0" />
-                <TextBlock Text="{Binding FailedText}" Foreground="{DynamicResource Red}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                <Button Content="Retry failed" Padding="10,3" Command="{Binding RetryFailedCommand}" />
-              </StackPanel>
-              <ItemsControl ItemsSource="{Binding Events}" Margin="0,8,0,0">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="{x:Type vm:WatchEventVm}">
-                    <StackPanel Orientation="Horizontal" Margin="0,2" ToolTip="{Binding Detail}">
-                      <app:Glyph x:Name="Ico" Kind="alert-circle" Size="12" Foreground="{DynamicResource Red}" Margin="0,0,8,0" />
-                      <TextBlock Text="{Binding Time}" Foreground="{DynamicResource Muted}" Margin="0,0,10,0" />
-                      <TextBlock Text="{Binding Name}" Margin="0,0,10,0" />
-                      <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="600" />
+            </Border>
+
+            <!-- Usage DataGrid -->
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6">
+              <DataGrid ItemsSource="{Binding UsageLines}" IsReadOnly="True" SelectionUnit="FullRow"
+                        CanUserReorderColumns="False" BorderThickness="0">
+                <DataGrid.Columns>
+                  <DataGridTemplateColumn Header="Model" Width="2.2*">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                          <Border Style="{StaticResource Badge}" Margin="8,0,0,0" Visibility="{Binding Current, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="in use" FontSize="10.5" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" />
+                          </Border>
+                        </StackPanel>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                  <DataGridTextColumn Header="Requests / min" Binding="{Binding Rpm}" Width="*" />
+                  <DataGridTextColumn Header="Tokens / min" Binding="{Binding Tpm}" Width="*" />
+                  <DataGridTextColumn Header="Requests today" Binding="{Binding Rpd}" Width="*" />
+                  <DataGridTextColumn Header="Tokens today" Binding="{Binding Tpd}" Width="*" />
+                  <DataGridTemplateColumn Header="Left today" Width="1.4*">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding Left}" ToolTip="{Binding LeftTip}">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding LeftKind}" Value="out">
+                                  <Setter Property="Foreground" Value="{DynamicResource Red}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding LeftKind}" Value="low">
+                                  <Setter Property="Foreground" Value="{DynamicResource Amber}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding LeftKind}" Value="unknown">
+                                  <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                </DataGrid.Columns>
+              </DataGrid>
+            </Border>
+          </DockPanel>
+
+          <!-- ── 5. SETTINGS PAGE (Windows 11 Settings style) ─────────── -->
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Visibility="{Binding ActiveNav, Converter={StaticResource EqualsVis}, ConverterParameter=settings}">
+            <StackPanel MaxWidth="780" HorizontalAlignment="Left" Width="760">
+              <TextBlock Text="API &amp; Authentication" Style="{StaticResource SectionLabel}" Margin="0,0,0,8" />
+
+              <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <app:Glyph DockPanel.Dock="Left" Kind="key" Size="17" Foreground="{DynamicResource Accent}" Margin="0,2,12,0" VerticalAlignment="Top" />
+                    <StackPanel>
+                      <TextBlock Text="Gemini API key" FontWeight="SemiBold" FontSize="14" />
+                      <TextBlock Style="{StaticResource MutedText}" FontSize="12.5" Margin="0,2,0,0">
+                        Stored locally and encrypted with your Windows account (DPAPI). Only sent to Google's API. Get a key from
+                        <Hyperlink NavigateUri="https://aistudio.google.com/apikey" RequestNavigate="OnExternalLink" Foreground="{DynamicResource Accent}">Google AI Studio</Hyperlink>.
+                      </TextBlock>
                     </StackPanel>
-                    <DataTemplate.Triggers>
-                      <DataTrigger Binding="{Binding Kind}" Value="done">
-                        <Setter TargetName="Ico" Property="Kind" Value="check" />
-                        <Setter TargetName="Ico" Property="Foreground" Value="{DynamicResource Green}" />
-                      </DataTrigger>
-                      <DataTrigger Binding="{Binding Kind}" Value="paused">
-                        <Setter TargetName="Ico" Property="Kind" Value="pause" />
-                        <Setter TargetName="Ico" Property="Foreground" Value="{DynamicResource Amber}" />
-                      </DataTrigger>
-                    </DataTemplate.Triggers>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </StackPanel>
-        </Border>
+                  </DockPanel>
 
-        <!-- ── 2 · Results ─────────────────────────────────────────── -->
-        <Border Style="{StaticResource Card}">
-          <StackPanel>
-            <DockPanel LastChildFill="False" Margin="0,0,0,12">
-              <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                <TextBlock Text="2 · Results" Style="{StaticResource H2}" />
-                <TextBlock Text="{Binding RowCount, StringFormat=' ({0})'}" Style="{StaticResource H2}" Foreground="{DynamicResource Muted}"
-                           Visibility="{Binding HasRows, Converter={StaticResource BoolVis}}" />
+                  <StackPanel x:Name="SettingsKeyCurrent" Orientation="Horizontal" Margin="29,4,0,10">
+                    <Border Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                            CornerRadius="4" Padding="10,4" Margin="0,0,10,0">
+                      <TextBlock x:Name="SettingsKeyMasked" FontFamily="{StaticResource MonoFont}" FontSize="12.5" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="SettingsKeyEnvNote" Style="{StaticResource MutedText}" VerticalAlignment="Center"
+                               Text="Set via GEMINI_API_KEY environment variable" />
+                    <Button x:Name="SettingsRemoveButton" Content="Remove key" Click="OnSettingsRemoveKey" />
+                  </StackPanel>
+                  <TextBlock x:Name="SettingsNoKey" Text="No API key configured yet." Style="{StaticResource MutedText}" Margin="29,2,0,10" />
+
+                  <DockPanel x:Name="SettingsKeyEntry" Margin="29,0,0,0">
+                    <Button x:Name="SettingsSaveButton" DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}"
+                            Content="Save key" Margin="8,0,0,0" MinWidth="96" Click="OnSettingsSaveKey" />
+                    <PasswordBox x:Name="SettingsKeyInput" PasswordChanged="OnSettingsKeyChanged" KeyDown="OnSettingsKeyDown" />
+                  </DockPanel>
+
+                  <Border x:Name="SettingsKeyErrorRow" Style="{StaticResource InfoBarError}" Margin="29,10,0,0" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal">
+                      <app:Glyph Kind="alert-circle" Size="14" Foreground="{DynamicResource Red}" Margin="0,0,8,0" />
+                      <TextBlock x:Name="SettingsKeyError" Style="{StaticResource ErrorText}" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <TextBlock Text="Personalization" Style="{StaticResource SectionLabel}" />
+
+              <Border Style="{StaticResource SettingsCard}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource Line}"
+                          BorderThickness="1" CornerRadius="6" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton GroupName="ThemeSegment" Style="{StaticResource SegmentOption}" Content="System"
+                                   IsChecked="{Binding Theme, Converter={StaticResource EqualsBool}, ConverterParameter=system, Mode=OneWay}"
+                                   Command="{Binding SetThemeCommand}" CommandParameter="system" />
+                      <RadioButton GroupName="ThemeSegment" Style="{StaticResource SegmentOption}" Content="Light"
+                                   IsChecked="{Binding Theme, Converter={StaticResource EqualsBool}, ConverterParameter=light, Mode=OneWay}"
+                                   Command="{Binding SetThemeCommand}" CommandParameter="light" />
+                      <RadioButton GroupName="ThemeSegment" Style="{StaticResource SegmentOption}" Content="Dark"
+                                   IsChecked="{Binding Theme, Converter={StaticResource EqualsBool}, ConverterParameter=dark, Mode=OneWay}"
+                                   Command="{Binding SetThemeCommand}" CommandParameter="dark" />
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <app:Glyph Kind="{Binding ThemeIcon}" Size="17" Foreground="{DynamicResource TextSecondary}" Margin="0,0,12,0" />
+                    <StackPanel>
+                      <TextBlock Text="App theme" FontWeight="SemiBold" FontSize="14" />
+                      <TextBlock Text="Follow Windows light/dark mode or choose a fixed appearance." Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,0,0" />
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <Border Style="{StaticResource SettingsCard}" Visibility="{Binding SupportsBackdrop, Converter={StaticResource BoolVis}}">
+                <DockPanel>
+                  <Border DockPanel.Dock="Right" Background="{DynamicResource Panel2}" BorderBrush="{DynamicResource Line}"
+                          BorderThickness="1" CornerRadius="6" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                      <RadioButton GroupName="BackdropSegment" Style="{StaticResource SegmentOption}" Content="Mica"
+                                   IsChecked="{Binding Backdrop, Converter={StaticResource EqualsBool}, ConverterParameter=mica, Mode=OneWay}"
+                                   Command="{Binding SetBackdropCommand}" CommandParameter="mica" />
+                      <RadioButton GroupName="BackdropSegment" Style="{StaticResource SegmentOption}" Content="Mica Alt"
+                                   IsChecked="{Binding Backdrop, Converter={StaticResource EqualsBool}, ConverterParameter=mica_alt, Mode=OneWay}"
+                                   Command="{Binding SetBackdropCommand}" CommandParameter="mica_alt" />
+                      <RadioButton GroupName="BackdropSegment" Style="{StaticResource SegmentOption}" Content="Acrylic"
+                                   IsChecked="{Binding Backdrop, Converter={StaticResource EqualsBool}, ConverterParameter=acrylic, Mode=OneWay}"
+                                   Command="{Binding SetBackdropCommand}" CommandParameter="acrylic" />
+                      <RadioButton GroupName="BackdropSegment" Style="{StaticResource SegmentOption}" Content="Solid"
+                                   IsChecked="{Binding Backdrop, Converter={StaticResource EqualsBool}, ConverterParameter=solid, Mode=OneWay}"
+                                   Command="{Binding SetBackdropCommand}" CommandParameter="solid" />
+                    </StackPanel>
+                  </Border>
+                  <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <app:Glyph Kind="monitor" Size="17" Foreground="{DynamicResource TextSecondary}" Margin="0,0,12,0" />
+                    <StackPanel>
+                      <TextBlock Text="Window glass effect" FontWeight="SemiBold" FontSize="14" />
+                      <TextBlock Text="Native Windows 11 DWM backdrop material (Mica, Mica Alt, or Acrylic glass)." Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,0,0" />
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+
+              <!-- Developer Options (revealed via 5 taps on "Settings" title, or while enabled) -->
+              <StackPanel Visibility="{Binding DevOptions, Converter={StaticResource BoolVis}}">
+                <TextBlock Text="Developer Options" Style="{StaticResource SectionLabel}" />
+                <Border Style="{StaticResource SettingsCard}">
+                  <DockPanel>
+                    <TextBox x:Name="SettingsConcurrencyBox" DockPanel.Dock="Right" Width="84" VerticalAlignment="Center"
+                             LostFocus="OnSettingsConcurrencyCommit" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <app:Glyph Kind="terminal" Size="17" Foreground="{DynamicResource TextSecondary}" Margin="0,0,12,0" />
+                      <StackPanel>
+                        <TextBlock Text="Parallel Gemini requests" FontWeight="SemiBold" FontSize="14" />
+                        <TextBlock Text="Number of PDFs extracted simultaneously. Higher values are faster but may hit rate limits."
+                                   Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,16,0" />
+                      </StackPanel>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+                <Border Style="{StaticResource SettingsCard}">
+                  <DockPanel>
+                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitch}"
+                              IsChecked="{Binding DevOptions, Mode=TwoWay}" VerticalAlignment="Center" />
+                    <StackPanel>
+                      <TextBlock Text="Developer mode" FontWeight="SemiBold" FontSize="14" />
+                      <TextBlock Text="Shows the Logs tab in the navigation sidebar." Style="{StaticResource MutedText}" FontSize="12" Margin="0,2,0,0" />
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
               </StackPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Style="{StaticResource BtnGhost}" Command="{Binding StartNewTaskCommand}" IsEnabled="{Binding CanStartNewTask}" Margin="0,0,8,0">
-                  <StackPanel Orientation="Horizontal">
-                    <app:Glyph Kind="square-plus" Margin="0,0,6,0" />
-                    <TextBlock Text="Start New Task" />
-                  </StackPanel>
-                </Button>
-                <Button Command="{Binding ResetColumnsCommand}" Margin="0,0,8,0" ToolTip="Restore the default column order"
-                        Visibility="{Binding HasCustomColumnOrder, Converter={StaticResource BoolVis}}">
-                  <StackPanel Orientation="Horizontal">
-                    <app:Glyph Kind="reset" Margin="0,0,6,0" />
-                    <TextBlock Text="Reset columns" />
-                  </StackPanel>
-                </Button>
-                <Button Style="{StaticResource BtnPrimary}" Command="{Binding CopyAllCommand}" IsEnabled="{Binding CanCopy}"
-                        ToolTip="Copy the rows as tab-separated text — paste straight into Excel">
-                  <StackPanel Orientation="Horizontal">
-                    <app:Glyph Kind="copy" Margin="0,0,6,0" />
-                    <TextBlock Text="Copy" />
-                  </StackPanel>
-                </Button>
-              </StackPanel>
-            </DockPanel>
-
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,10" Visibility="{Binding HasMixedTypes, Converter={StaticResource BoolVis}}">
-              <RadioButton GroupName="ResultTabs" Style="{StaticResource ToggleBtn}" Margin="0,0,8,0"
-                           IsChecked="{Binding ActiveType, Converter={StaticResource EqualsBool}, ConverterParameter=Insurance, Mode=OneWay}"
-                           Command="{Binding ShowTabCommand}" CommandParameter="Insurance">
-                <TextBlock>
-                  <Run Text="Insurance" />
-                  <Run Text="{Binding InsuranceCount, StringFormat=({0}), Mode=OneWay}" Foreground="{DynamicResource Muted}" />
-                </TextBlock>
-              </RadioButton>
-              <RadioButton GroupName="ResultTabs" Style="{StaticResource ToggleBtn}"
-                           IsChecked="{Binding ActiveType, Converter={StaticResource EqualsBool}, ConverterParameter='Vehicle Fitness', Mode=OneWay}"
-                           Command="{Binding ShowTabCommand}" CommandParameter="Vehicle Fitness">
-                <TextBlock>
-                  <Run Text="Vehicle Fitness" />
-                  <Run Text="{Binding FitnessCount, StringFormat=({0}), Mode=OneWay}" Foreground="{DynamicResource Muted}" />
-                </TextBlock>
-              </RadioButton>
             </StackPanel>
+          </ScrollViewer>
 
-            <TextBlock Text="Extracted rows will appear here — fully editable before you copy them."
-                       Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,24"
-                       Visibility="{Binding HasRows, Converter={StaticResource BoolVis}, ConverterParameter=invert}" />
+          <!-- ── 6. DEVELOPER LOGS PAGE ───────────────────────────────── -->
+          <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10"
+                  Visibility="{Binding ActiveNav, Converter={StaticResource EqualsVis}, ConverterParameter=logs}">
+            <ListBox x:Name="LogList" ItemsSource="{Binding Logs}" FontFamily="{StaticResource MonoFont}" FontSize="12"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListBoxItem">
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,1.5" />
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListBox.ItemContainerStyle>
+            </ListBox>
+          </Border>
+        </Grid>
+      </DockPanel>
+    </Border>
 
-            <DataGrid x:Name="ResultsGrid" ItemsSource="{Binding VisibleRows}" MaxHeight="620"
-                      Visibility="{Binding HasRows, Converter={StaticResource BoolVis}}"
-                      ColumnReordered="OnColumnReordered" MouseMove="OnGridMouseMove" MouseLeave="OnGridMouseLeave"
-                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                      ScrollViewer.CanContentScroll="True" />
-          </StackPanel>
-        </Border>
-
-        <!-- ── Log panel (developer options) ──────────────────────── -->
-        <Border Style="{StaticResource Card}" Visibility="{Binding DevOptions, Converter={StaticResource BoolVis}}">
-          <ListBox x:Name="LogList" ItemsSource="{Binding Logs}" Height="180" FontFamily="{StaticResource MonoFont}" FontSize="11.5"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-            <ListBox.ItemContainerStyle>
-              <Style TargetType="ListBoxItem">
-                <Setter Property="Template">
-                  <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                      <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,1" />
-                    </ControlTemplate>
-                  </Setter.Value>
-                </Setter>
-              </Style>
-            </ListBox.ItemContainerStyle>
-          </ListBox>
-        </Border>
-      </StackPanel>
-    </ScrollViewer>
-
-    <!-- Toast -->
-    <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,24" Padding="16,10" CornerRadius="10"
-            BorderThickness="1" IsHitTestVisible="False"
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <!-- OVERLAYS: Fluent Toast & Hover PDF Crop Preview                     -->
+    <!-- ═══════════════════════════════════════════════════════════════════ -->
+    <Border Grid.ColumnSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,22"
+            Padding="14,9" CornerRadius="6" BorderThickness="1" IsHitTestVisible="False"
             Visibility="{Binding ToastVisible, Converter={StaticResource BoolVis}}">
       <Border.Style>
         <Style TargetType="Border">
-          <Setter Property="Background" Value="{DynamicResource Panel2}" />
+          <Setter Property="Background" Value="{DynamicResource PopupBg}" />
           <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
           <Style.Triggers>
             <DataTrigger Binding="{Binding ToastIsError}" Value="True">
-              <Setter Property="BorderBrush" Value="{DynamicResource Red}" />
+              <Setter Property="Background" Value="{DynamicResource ErrBg}" />
+              <Setter Property="BorderBrush" Value="{DynamicResource ErrBorder}" />
             </DataTrigger>
           </Style.Triggers>
         </Style>
       </Border.Style>
       <Border.Effect>
-        <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.3" />
+        <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.3" />
       </Border.Effect>
       <TextBlock Text="{Binding ToastText}" TextWrapping="Wrap" MaxWidth="560" />
     </Border>
 
-    <!-- Hover preview: zoomed crop of the source PDF around the hovered value -->
     <Popup x:Name="PreviewPopup" Placement="Relative" PlacementTarget="{Binding ElementName=Root}" AllowsTransparency="True"
            IsHitTestVisible="False">
-      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="8">
+      <Border Background="{DynamicResource PopupBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.3" />
+        </Border.Effect>
         <StackPanel>
           <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
             <app:Glyph Kind="search" Size="12" Foreground="{DynamicResource Muted}" Margin="0,0,6,0" />
-            <TextBlock x:Name="PreviewCaption" Foreground="{DynamicResource Muted}" FontSize="12" />
+            <TextBlock x:Name="PreviewCaption" Foreground="{DynamicResource TextSecondary}" FontSize="12" FontWeight="SemiBold" />
           </StackPanel>
           <Grid MinWidth="160" MinHeight="40">
             <TextBlock x:Name="PreviewStatus" Text="Loading…" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center" />

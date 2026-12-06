@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Navigation;
+using PdfXl.App.Services;
 using PdfXl.App.ViewModels;
 
 namespace PdfXl.App.Views;
@@ -15,6 +16,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow(MainViewModel vm)
     {
         InitializeComponent();
+        WindowChromeHelper.Attach(this);
         _vm = vm;
         ConcurrencyBox.Text = vm.Services.Concurrency.ToString();
         Refresh();

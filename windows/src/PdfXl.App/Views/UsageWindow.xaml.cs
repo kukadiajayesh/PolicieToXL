@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Navigation;
 using System.Windows.Threading;
+using PdfXl.App.Services;
 using PdfXl.App.ViewModels;
 using PdfXl.Core.Usage;
 
@@ -17,6 +18,7 @@ public partial class UsageWindow : Window
     public UsageWindow(MainViewModel vm)
     {
         InitializeComponent();
+        WindowChromeHelper.Attach(this);
         _vm = vm;
         // Per-minute counts decay, so keep it live while open.
         _timer.Tick += (_, _) => Load();

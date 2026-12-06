@@ -41,6 +41,12 @@ public sealed class AppServices : IDisposable
         set => Config.Write("ui_theme", value);
     }
 
+    public string Backdrop
+    {
+        get => Config.GetString("ui_backdrop") is { Length: > 0 } b ? b : "mica";
+        set => Config.Write("ui_backdrop", value);
+    }
+
     public int Concurrency
     {
         get => Math.Clamp(Config.Get<int?>("ui_concurrency") ?? 5, 1, 100);

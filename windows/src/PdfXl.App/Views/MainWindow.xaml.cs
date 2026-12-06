@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -6,7 +7,9 @@ using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Navigation;
 using System.Windows.Threading;
+using PdfXl.App.Services;
 using PdfXl.App.ViewModels;
 using PdfXl.Core;
 using PdfXl.Core.Preview;
@@ -16,7 +19,10 @@ namespace PdfXl.App.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    private readonly DispatcherTimer _usageTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private bool _rebuildingColumns;
+    private int _devTaps;
+    private DateTime _lastDevTap;
 
     /// <summary>False while quitting for real; otherwise closing may just hide to the tray.</summary>
     public bool AllowClose { get; set; }
@@ -27,22 +33,32 @@ public partial class MainWindow : Window
     public MainWindow(MainViewModel vm)
     {
         InitializeComponent();
+        WindowChromeHelper.Attach(this);
         _vm = vm;
         DataContext = vm;
         vm.ColumnsChanged += BuildColumns;
+        vm.PropertyChanged += OnVmPropertyChanged;
         vm.Logs.CollectionChanged += (_, _) =>
         {
             if (LogList.Items.Count > 0) LogList.ScrollIntoView(LogList.Items[^1]);
         };
         _hoverTimer.Tick += (_, _) => { _hoverTimer.Stop(); ShowPreview(); };
+        _usageTimer.Tick += (_, _) => { if (_vm.ActiveNav == "usage") _vm.RefreshUsage(); };
+        _usageTimer.Start();
+        Closed += (_, _) => _usageTimer.Stop();
         BuildColumns();
+        RefreshSettingsPanel();
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.ActiveNav) && _vm.ActiveNav == "settings")
+            RefreshSettingsPanel();
     }
 
     // ── closing ──────────────────────────────────────────────────────────────
     protected override void OnClosing(CancelEventArgs e)
     {
-        // While the folder watcher is on, closing the window keeps it running in the
-        // notification area (as closing the browser tab used to keep the server up).
         if (!AllowClose && _vm.Watch.Enabled)
         {
             e.Cancel = true;
@@ -53,10 +69,13 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    // ── dialogs ──────────────────────────────────────────────────────────────
-    private void OnOpenSettings(object sender, RoutedEventArgs e) => new SettingsWindow(_vm) { Owner = this }.ShowDialog();
-    private void OnOpenHistory(object sender, RoutedEventArgs e) => new HistoryWindow(_vm) { Owner = this }.ShowDialog();
-    private void OnOpenUsage(object sender, RoutedEventArgs e) => new UsageWindow(_vm) { Owner = this }.ShowDialog();
+    // ── header actions & verify dialog ───────────────────────────────────────
+    private void OnStatusPillClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm.IsNoKey) _vm.NavigateCommand.Execute("settings");
+        else if (_vm.IsGeminiError) _vm.RetryGeminiCommand.Execute(null);
+        else if (_vm.IsGeminiOk) _vm.NavigateCommand.Execute("usage");
+    }
 
     private void OnPreviewRow(object sender, RoutedEventArgs e)
     {
@@ -88,7 +107,6 @@ public partial class MainWindow : Window
 
     private void OnDropZoneClick(object sender, MouseButtonEventArgs e)
     {
-        // Clicks on the buttons inside the zone are theirs, not "pick files".
         if (e.OriginalSource is DependencyObject d && FindAncestor<ButtonBase>(d) is not null) return;
         if (_vm.CanAddFiles) _vm.PickFilesCommand.Execute(null);
     }
@@ -107,15 +125,130 @@ public partial class MainWindow : Window
         Keyboard.ClearFocus();
     }
 
+    // ── inline history page ──────────────────────────────────────────────────
+    private void OnHistoryPick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject d && FindAncestor<ListBoxItem>(d) is not null
+            && HistoryList.SelectedItem is MainViewModel.HistoryEntryVm entry)
+        {
+            _vm.RestoreTask(entry.Task);
+        }
+    }
+
+    private void OnHistoryKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && HistoryList.SelectedItem is MainViewModel.HistoryEntryVm entry)
+            _vm.RestoreTask(entry.Task);
+    }
+
+    private void OnClearHistory(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "Clear all task history? This cannot be undone.", "Clear history",
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+        _vm.ClearHistory();
+    }
+
+    // ── inline settings page ─────────────────────────────────────────────────
+    private void RefreshSettingsPanel()
+    {
+        var info = _vm.Services.Config.GeminiKeyInfo();
+        SettingsKeyCurrent.Visibility = info.KeySet ? Visibility.Visible : Visibility.Collapsed;
+        SettingsNoKey.Visibility = info.KeySet ? Visibility.Collapsed : Visibility.Visible;
+        SettingsKeyMasked.Text = info.Masked;
+        var env = info.Source == "env";
+        SettingsKeyEnvNote.Visibility = env ? Visibility.Visible : Visibility.Collapsed;
+        SettingsRemoveButton.Visibility = env ? Visibility.Collapsed : Visibility.Visible;
+        SettingsKeyEntry.Visibility = env ? Visibility.Collapsed : Visibility.Visible;
+        SettingsKeyInput.ToolTip = info.KeySet ? "Paste a new key to replace it" : "Paste Gemini API key";
+        SettingsSaveButton.IsEnabled = SettingsKeyInput.Password.Trim().Length > 0;
+        SettingsConcurrencyBox.Text = _vm.Services.Concurrency.ToString();
+    }
+
+    private void ShowSettingsError(string? message)
+    {
+        SettingsKeyError.Text = message ?? "";
+        SettingsKeyErrorRow.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnSettingsKeyChanged(object sender, RoutedEventArgs e) =>
+        SettingsSaveButton.IsEnabled = SettingsKeyInput.Password.Trim().Length > 0;
+
+    private void OnSettingsKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && SettingsSaveButton.IsEnabled) OnSettingsSaveKey(sender, e);
+    }
+
+    private async void OnSettingsSaveKey(object sender, RoutedEventArgs e)
+    {
+        ShowSettingsError(null);
+        SettingsSaveButton.IsEnabled = SettingsKeyInput.IsEnabled = false;
+        SettingsSaveButton.Content = "Validating…";
+        try
+        {
+            var status = await _vm.Services.Extraction.SaveKeyAsync(SettingsKeyInput.Password);
+            if (!status.Ok)
+            {
+                ShowSettingsError(status.Error);
+                return;
+            }
+            SettingsKeyInput.Clear();
+            _vm.ApplyGeminiStatus(status);
+            _vm.Flash("Gemini API key saved.");
+            RefreshSettingsPanel();
+        }
+        finally
+        {
+            SettingsSaveButton.Content = "Save key";
+            SettingsKeyInput.IsEnabled = true;
+            SettingsSaveButton.IsEnabled = SettingsKeyInput.Password.Trim().Length > 0;
+        }
+    }
+
+    private async void OnSettingsRemoveKey(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _vm.Services.Extraction.RemoveKey();
+        }
+        catch (Exception ex)
+        {
+            ShowSettingsError($"Could not update config: {ex.Message}");
+            return;
+        }
+        RefreshSettingsPanel();
+        await _vm.CheckGeminiAsync(refresh: false);
+    }
+
+    private void OnSettingsConcurrencyCommit(object sender, RoutedEventArgs e)
+    {
+        _vm.Services.Concurrency = int.TryParse(SettingsConcurrencyBox.Text, out var n) ? n : 1;
+        SettingsConcurrencyBox.Text = _vm.Services.Concurrency.ToString();
+    }
+
+    /// <summary>Five quick taps on the Settings page title toggle developer options.</summary>
+    private void OnPageTitleTap(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm.ActiveNav != "settings") return;
+        var now = DateTime.UtcNow;
+        _devTaps = (now - _lastDevTap).TotalMilliseconds < 1500 ? _devTaps + 1 : 1;
+        _lastDevTap = now;
+        if (_devTaps < 5) return;
+        _devTaps = 0;
+        _vm.DevOptions = !_vm.DevOptions;
+        _vm.Flash(_vm.DevOptions ? "Developer mode enabled." : "Developer mode disabled.");
+        RefreshSettingsPanel();
+    }
+
+    private void OnExternalLink(object sender, RequestNavigateEventArgs e)
+    {
+        Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+        e.Handled = true;
+    }
+
     // ── results grid ─────────────────────────────────────────────────────────
     private const string FixedNumber = "#";
     private const string FixedActions = "";
 
-    /// <summary>
-    /// "#", one column per field of the active document type (saved order), then
-    /// the row actions. Each field column shows the formatted value with a
-    /// magnifier when its location in the PDF is known; editing stores what's typed.
-    /// </summary>
     private void BuildColumns()
     {
         _rebuildingColumns = true;
@@ -137,7 +270,7 @@ public partial class MainWindow : Window
                     CellTemplate = CellTemplate(i),
                     CellEditingTemplate = readOnly ? null : EditTemplate(i),
                     IsReadOnly = readOnly,
-                    MinWidth = 90,
+                    MinWidth = 96,
                     MaxWidth = col == Fields.SourceFile ? 360 : 300,
                     Width = DataGridLength.SizeToCells,
                 });
@@ -145,7 +278,7 @@ public partial class MainWindow : Window
             ResultsGrid.Columns.Add(new DataGridTemplateColumn
             {
                 Header = FixedActions, CellTemplate = (DataTemplate)Resources["RowActionsTemplate"],
-                CanUserReorder = false, CanUserResize = false, IsReadOnly = true, Width = 72,
+                CanUserReorder = false, CanUserResize = false, IsReadOnly = true, Width = 76,
             });
         }
         finally
@@ -183,7 +316,6 @@ public partial class MainWindow : Window
            Style='{{StaticResource CellEditor}}' />
 </DataTemplate>");
 
-    /// <summary>The user dragged a header: save the new order of the field columns.</summary>
     private void OnColumnReordered(object? sender, DataGridColumnEventArgs e)
     {
         if (_rebuildingColumns) return;
@@ -191,7 +323,6 @@ public partial class MainWindow : Window
             .Select(c => c.Header as string ?? "")
             .Where(h => h != FixedNumber && h != FixedActions).ToList();
         _vm.SetColumnOrder(order);
-        // Keep "#" first and the actions last whatever was dropped where.
         Dispatcher.BeginInvoke(BuildColumns, DispatcherPriority.Background);
     }
 
@@ -249,7 +380,7 @@ public partial class MainWindow : Window
                 if (PreviewCache.Count > 64) PreviewCache.Clear();
                 PreviewCache[key] = img;
             }
-            if (_hovered != h) return; // moved on while rendering
+            if (_hovered != h) return;
             PreviewImage.Source = img;
             PreviewStatus.Visibility = Visibility.Collapsed;
         }

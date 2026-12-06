@@ -1,24 +1,56 @@
-<!-- Colours from frontend/src/styles.css ([data-theme="light"]). Same keys as Dark.xaml. -->
+<!-- Windows 11 Fluent Design (WinUI 3) Light Theme tokens. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="Bg" Color="#F4F6FB" />
-  <SolidColorBrush x:Key="Panel" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="Panel2" Color="#F1F4FA" />
-  <SolidColorBrush x:Key="Line" Color="#DDE3EE" />
-  <SolidColorBrush x:Key="Text" Color="#1A2133" />
-  <SolidColorBrush x:Key="Muted" Color="#6B7790" />
-  <SolidColorBrush x:Key="Hover" Color="#E7ECF6" />
-  <SolidColorBrush x:Key="CellFocus" Color="#245B8CFF" />
-  <SolidColorBrush x:Key="Overlay" Color="#66101828" />
-  <SolidColorBrush x:Key="Brand" Color="#5B8CFF" />
-  <SolidColorBrush x:Key="Accent" Color="#D97757" />
-  <SolidColorBrush x:Key="AccentHover" Color="#C6613F" />
+  <!-- Surface hierarchy: Base/Mica -> Layer (translucent content frame) -> Panel (card) -> Panel2 (subtle control) -->
+  <SolidColorBrush x:Key="Bg" Color="#F3F3F3" />
+  <SolidColorBrush x:Key="Layer" Color="#A6FFFFFF" />
+  <SolidColorBrush x:Key="Panel" Color="#E0FFFFFF" />
+  <SolidColorBrush x:Key="Panel2" Color="#B3F6F6F6" />
+  <SolidColorBrush x:Key="PopupBg" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="ControlFill" Color="#D9FFFFFF" />
+  <SolidColorBrush x:Key="Hover" Color="#0A000000" />
+  <SolidColorBrush x:Key="Pressed" Color="#12000000" />
+  <SolidColorBrush x:Key="NavHover" Color="#0A000000" />
+  <SolidColorBrush x:Key="NavSelected" Color="#0F000000" />
+
+  <!-- Borders & strokes -->
+  <SolidColorBrush x:Key="Line" Color="#E5E5E5" />
+  <SolidColorBrush x:Key="ControlBorder" Color="#DCDCDC" />
+  <SolidColorBrush x:Key="ControlBorderBottom" Color="#B8B8B8" />
+  <SolidColorBrush x:Key="Overlay" Color="#4D000000" />
+
+  <!-- Typography -->
+  <SolidColorBrush x:Key="Text" Color="#1A1A1A" />
+  <SolidColorBrush x:Key="TextSecondary" Color="#5D5D5D" />
+  <SolidColorBrush x:Key="Muted" Color="#6E6E6E" />
+
+  <!-- Windows 11 Fluent Accent (Blue) -->
+  <SolidColorBrush x:Key="Brand" Color="#0067C0" />
+  <SolidColorBrush x:Key="BrandSoft" Color="#170067C0" />
+  <SolidColorBrush x:Key="Accent" Color="#0067C0" />
+  <SolidColorBrush x:Key="AccentHover" Color="#1975C5" />
+  <SolidColorBrush x:Key="AccentPressed" Color="#005A9E" />
+  <SolidColorBrush x:Key="AccentSoft" Color="#170067C0" />
   <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="Green" Color="#1FA572" />
-  <SolidColorBrush x:Key="Amber" Color="#C9850F" />
-  <SolidColorBrush x:Key="Red" Color="#E04848" />
-  <SolidColorBrush x:Key="GreenSoft" Color="#1F2FCF8F" />
-  <SolidColorBrush x:Key="AmberSoft" Color="#26F2B13C" />
-  <SolidColorBrush x:Key="RedSoft" Color="#1FFF6B6B" />
-  <SolidColorBrush x:Key="BrandSoft" Color="#1F5B8CFF" />
+  <SolidColorBrush x:Key="CellFocus" Color="#1F0067C0" />
+
+  <!-- Semantic status & InfoBar surfaces -->
+  <SolidColorBrush x:Key="Green" Color="#0F7B0F" />
+  <SolidColorBrush x:Key="Amber" Color="#9D5D00" />
+  <SolidColorBrush x:Key="Red" Color="#C42B1C" />
+  <SolidColorBrush x:Key="GreenSoft" Color="#DFF6DD" />
+  <SolidColorBrush x:Key="AmberSoft" Color="#FFF4CE" />
+  <SolidColorBrush x:Key="RedSoft" Color="#FDE7E9" />
+  <SolidColorBrush x:Key="InfoBg" Color="#F4F8FD" />
+  <SolidColorBrush x:Key="InfoBorder" Color="#CCE0F5" />
+  <SolidColorBrush x:Key="WarnBg" Color="#FFF4CE" />
+  <SolidColorBrush x:Key="WarnBorder" Color="#F0D88A" />
+  <SolidColorBrush x:Key="ErrBg" Color="#FDE7E9" />
+  <SolidColorBrush x:Key="ErrBorder" Color="#F2B8BE" />
+  <SolidColorBrush x:Key="OkBg" Color="#DFF6DD" />
+  <SolidColorBrush x:Key="OkBorder" Color="#B6E3B2" />
+
+  <!-- Scrollbars -->
+  <SolidColorBrush x:Key="ScrollThumb" Color="#45000000" />
+  <SolidColorBrush x:Key="ScrollThumbHover" Color="#73000000" />
 </ResourceDictionary>

@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PdfXl.App.Services;
 using PdfXl.App.ViewModels;
 using PdfXl.Core;
 using PdfXl.Core.Formatting;
@@ -51,6 +52,7 @@ public partial class VerifyWindow : Window
     public VerifyWindow(MainViewModel vm, RowVm row)
     {
         InitializeComponent();
+        WindowChromeHelper.Attach(this);
         _vm = vm;
         _rows = vm.PreviewableRows();
         _row = row;
