@@ -61,18 +61,22 @@ public enum PDFDocumentReader {
                 let pageBounds = page.bounds(for: .mediaBox)
                 let pageHeight = Double(pageBounds.height)
 
-                // Enumerate word selections from the page
-                let selections = page.selectionForEntirePage()?.selectionsByLine() ?? []
-                for lineSelection in selections {
-                    let lineWords = (lineSelection.string ?? "").components(separatedBy: .whitespacesAndNewlines)
-                    for word in lineWords where !word.isEmpty {
-                        if let wordSelection = page.selection(for: lineSelection.bounds) {
-                            let rect = wordSelection.bounds
-                            let x0 = Double(rect.origin.x)
-                            let x1 = x0 + Double(rect.width)
-                            let bottom = pageHeight - Double(rect.origin.y)
-                            let top = bottom - Double(rect.height)
-                            words.append(PDFWordItem(text: word, page: pageIndex, x0: x0, top: top, x1: x1, bottom: bottom))
+                let nsText = pageString as NSString
+                if nsText.length > 0 {
+                    if let regex = try? NSRegularExpression(pattern: "\\S+") {
+                        let matches = regex.matches(in: pageString, range: NSRange(location: 0, length: nsText.length))
+                        for match in matches {
+                            let word = nsText.substring(with: match.range)
+                            if let wordSelection = page.selection(for: match.range) {
+                                let rect = wordSelection.bounds(for: page)
+                                if rect.width > 0 && rect.height > 0 {
+                                    let x0 = Double(rect.origin.x)
+                                    let x1 = x0 + Double(rect.width)
+                                    let bottom = pageHeight - Double(rect.origin.y)
+                                    let top = bottom - Double(rect.height)
+                                    words.append(PDFWordItem(text: word, page: pageIndex, x0: x0, top: top, x1: x1, bottom: bottom))
+                                }
+                            }
                         }
                     }
                 }

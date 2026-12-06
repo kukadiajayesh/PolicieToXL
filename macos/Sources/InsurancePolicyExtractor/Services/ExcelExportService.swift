@@ -43,7 +43,6 @@ public enum ExcelExportService {
     public static func export(rows: [ExtractedRow], to destination: URL, customColumns: [String: [String]] = [:]) throws {
         if destination.pathExtension.lowercased() == "csv" {
             let insuranceRows = rows.filter { $0.documentType == DocumentFields.insurance }
-            let fitnessRows = rows.filter { $0.documentType == DocumentFields.vehicleFitness }
 
             let cols = !insuranceRows.isEmpty
                 ? DocumentFields.applyOrder(baseColumns: DocumentFields.insuranceColumns, saved: customColumns[DocumentFields.insurance])
