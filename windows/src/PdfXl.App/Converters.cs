@@ -21,8 +21,12 @@ public sealed class BoolToVisibility : IValueConverter
 /// <summary>Non-null, non-empty → Visible.</summary>
 public sealed class HasValueToVisibility : IValueConverter
 {
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is null || value is string { Length: 0 } ? Visibility.Collapsed : Visibility.Visible;
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var has = !(value is null || value is string { Length: 0 });
+        if (parameter as string == "invert") has = !has;
+        return has ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         throw new NotSupportedException();

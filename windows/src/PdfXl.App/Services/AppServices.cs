@@ -30,7 +30,7 @@ public sealed class AppServices : IDisposable
             (path, model, ct) => Extraction.ExtractForWatchAsync(path, model, ct),
             () => Extraction.UsableModels,
             Config,
-            (title, message) => Notify(title, message));
+            (title, message) => { if (NotifyEnabled) Notify(title, message); });
         History = new TaskHistoryStore(AppPaths.HistoryFile);
     }
 
@@ -45,6 +45,19 @@ public sealed class AppServices : IDisposable
     {
         get => Config.GetString("ui_backdrop") is { Length: > 0 } b ? b : "mica";
         set => Config.Write("ui_backdrop", value);
+    }
+
+    public string Accent
+    {
+        get => Config.GetString("ui_accent") is { Length: > 0 } a ? a : "blue";
+        set => Config.Write("ui_accent", value);
+    }
+
+    /// <summary>Whether the folder watcher raises a Windows notification for each added file.</summary>
+    public bool NotifyEnabled
+    {
+        get => Config.Get<bool?>("ui_notify") ?? true;
+        set => Config.Set("ui_notify", value);
     }
 
     public int Concurrency

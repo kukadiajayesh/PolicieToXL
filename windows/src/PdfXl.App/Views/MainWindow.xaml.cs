@@ -48,6 +48,54 @@ public partial class MainWindow : Window
         Closed += (_, _) => _usageTimer.Stop();
         BuildColumns();
         RefreshSettingsPanel();
+
+        System.Windows.Data.CollectionViewSource.GetDefaultView(vm.HistoryEntries)
+            .GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(MainViewModel.HistoryEntryVm.Group)));
+
+        StateChanged += (_, _) => UpdateMaximizeState();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+            }
+        };
+    }
+
+    // ── custom title bar ─────────────────────────────────────────────────────
+    private void UpdateMaximizeState()
+    {
+        // A maximized chrome window overhangs the screen by its resize border; pull the content back in.
+        var max = WindowState == WindowState.Maximized;
+        Frame.Margin = max ? SystemParameters.WindowResizeBorderThickness : new Thickness(0);
+        MaxButton.Content = max ? "" : "";
+        MaxButton.SetValue(System.Windows.Automation.AutomationProperties.NameProperty, max ? "Restore" : "Maximize");
+    }
+
+    private void OnOpenDataFolder(object sender, RoutedEventArgs e) =>
+        Process.Start(new ProcessStartInfo(AppPaths.DataDir) { UseShellExecute = true });
+
+    private void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximize(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnSearchKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            _vm.NavigateCommand.Execute("extract");
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            _vm.SearchText = "";
+            e.Handled = true;
+        }
     }
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)

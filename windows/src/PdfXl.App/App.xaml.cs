@@ -48,6 +48,7 @@ public partial class App : Application
 
         _services = new AppServices();
         WindowChromeHelper.SetBackdrop(_services.Backdrop);
+        ThemeManager.SetAccent(_services.Accent);
         ThemeManager.Apply(_services.Theme);
         ThemeManager.WatchSystem();
 

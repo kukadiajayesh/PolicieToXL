@@ -21,22 +21,22 @@
 
   <!-- Typography -->
   <SolidColorBrush x:Key="Text" Color="#1A1A1A" />
-  <SolidColorBrush x:Key="TextSecondary" Color="#5D5D5D" />
-  <SolidColorBrush x:Key="Muted" Color="#6E6E6E" />
+  <SolidColorBrush x:Key="TextSecondary" Color="#4F4F4F" />
+  <SolidColorBrush x:Key="Muted" Color="#666666" />
 
   <!-- Windows 11 Fluent Accent (Blue) -->
-  <SolidColorBrush x:Key="Brand" Color="#0067C0" />
-  <SolidColorBrush x:Key="BrandSoft" Color="#170067C0" />
-  <SolidColorBrush x:Key="Accent" Color="#0067C0" />
+  <SolidColorBrush x:Key="Brand" Color="#005FB8" />
+  <SolidColorBrush x:Key="BrandSoft" Color="#17005FB8" />
+  <SolidColorBrush x:Key="Accent" Color="#005FB8" />
   <SolidColorBrush x:Key="AccentHover" Color="#1975C5" />
   <SolidColorBrush x:Key="AccentPressed" Color="#005A9E" />
-  <SolidColorBrush x:Key="AccentSoft" Color="#170067C0" />
+  <SolidColorBrush x:Key="AccentSoft" Color="#17005FB8" />
   <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="CellFocus" Color="#1F0067C0" />
+  <SolidColorBrush x:Key="CellFocus" Color="#1F005FB8" />
 
   <!-- Semantic status & InfoBar surfaces -->
   <SolidColorBrush x:Key="Green" Color="#0F7B0F" />
-  <SolidColorBrush x:Key="Amber" Color="#9D5D00" />
+  <SolidColorBrush x:Key="Amber" Color="#8A5100" />
   <SolidColorBrush x:Key="Red" Color="#C42B1C" />
   <SolidColorBrush x:Key="GreenSoft" Color="#DFF6DD" />
   <SolidColorBrush x:Key="AmberSoft" Color="#FFF4CE" />

@@ -31,12 +31,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     public string ActivePageTitle => ActiveNav switch
     {
-        "watch" => "Folder Watch",
-        "history" => "Task History",
-        "usage" => "Usage & Limits",
+        "watch" => "Folder watch",
+        "history" => "History",
+        "usage" => "Usage & limits",
         "settings" => "Settings",
-        "logs" => "Developer Logs",
-        _ => "Extract Policies",
+        "logs" => "Developer logs",
+        _ => "Extract policies",
     };
 
     public bool IsExtractPage => ActiveNav == "extract";
@@ -50,7 +50,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     // ── inline history & usage collections ───────────────────────────────────
-    public sealed record HistoryEntryVm(HistoryTask Task, string Time, string TypeLabel, int Done, int Errors, bool IsLoaded)
+    public sealed record HistoryEntryVm(HistoryTask Task, string Time, string TypeLabel, int Done, int Errors, bool IsLoaded,
+        string Group, string Clock, string Title, string Detail)
     {
         public bool HasDone => Done > 0;
         public bool HasErrors => Errors > 0;
@@ -76,14 +77,33 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var tasks = Services.History.Tasks.Reverse().ToList();
         HistoryEntries.Clear();
+        var q = HistorySearch.Trim();
         foreach (var t in tasks)
         {
             var types = t.Rows.Select(r => r.Row.DocType).Distinct().ToList();
+            if (HistoryFilter != "all" && !types.Contains(HistoryFilter)) continue;
+            var files = t.Rows.Select(r => r.Row.Values.GetValueOrDefault(Fields.SourceFile) ?? "").Where(f => f.Length > 0).Distinct().ToList();
+            if (q.Length > 0 && !files.Any(f => f.Contains(q, StringComparison.OrdinalIgnoreCase))
+                && !t.Rows.Any(r => r.Row.Values.Values.Any(v => v?.Contains(q, StringComparison.OrdinalIgnoreCase) == true)))
+                continue;
             var label = types.Count > 1 ? "Mixed" : types.Count == 1 ? types[0] : "—";
-            HistoryEntries.Add(new HistoryEntryVm(t, t.Timestamp.ToLocalTime().ToString("g"), label, t.DoneCount, t.ErrorCount, LoadedTaskId == t.Id));
+            var local = t.Timestamp.ToLocalTime();
+            var group = local.Date == DateTime.Today ? "Today" : local.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : local.ToString("MMMM d, yyyy");
+            var title = $"{label} · {files.Count} file{(files.Count == 1 ? "" : "s")}";
+            var detail = files.Count == 0 ? "No files" : files.Count == 1 ? files[0] : $"{files[0]} + {files.Count - 1} more";
+            HistoryEntries.Add(new HistoryEntryVm(t, local.ToString("g"), label, t.DoneCount, t.ErrorCount, LoadedTaskId == t.Id,
+                group, local.ToString("t"), title, detail));
         }
-        HistoryCount = tasks.Count;
+        HistoryCount = Services.History.Tasks.Count;
     }
+
+    [ObservableProperty] private string _historySearch = "";
+    [ObservableProperty] private string _historyFilter = "all";
+    partial void OnHistorySearchChanged(string value) => RefreshHistory();
+    partial void OnHistoryFilterChanged(string value) => RefreshHistory();
+
+    [RelayCommand]
+    private void SetHistoryFilter(string filter) => HistoryFilter = filter;
 
     // ── toast ────────────────────────────────────────────────────────────────
     private readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
@@ -154,6 +174,9 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasQueue => Queue.Count > 0;
     public bool HasRows => RowCount > 0;
     public bool ShowCompactIntake => HasRows || HasQueue;
+    /// <summary>The full drop card shows until there are results with no queue; with a queue it sits beside it.</summary>
+    public bool ShowHeroIntake => !ShowCompactIntake || HasQueue;
+    public bool ShowCompactStrip => ShowCompactIntake && !HasQueue;
     public bool CanStartNewTask => !Busy && (RowCount > 0 || Queue.Count > 0);
     public bool CanCopy => !Busy && RowCount > 0;
     public string DropTitle => LoadedTaskId is not null ? "Viewing a saved task" : IsGeminiOk ? "Drag & drop PDFs here" : "";
@@ -172,6 +195,14 @@ public sealed partial class MainViewModel : ObservableObject
     // ── theme / backdrop / dev options / logs ────────────────────────────────
     [ObservableProperty] private string _theme;
     [ObservableProperty] private string _backdrop;
+    [ObservableProperty] private string _accent;
+    public string VersionText { get; } =
+        "Version " + (System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+    [ObservableProperty] private bool _notify;
+    [ObservableProperty] private bool _startWithWindows;
+    partial void OnNotifyChanged(bool value) => Services.NotifyEnabled = value;
+    partial void OnStartWithWindowsChanged(bool value) => StartupRegistration.Set(value);
+    [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private bool _devOptions;
     public ObservableCollection<string> Logs { get; } = [];
 
@@ -186,7 +217,18 @@ public sealed partial class MainViewModel : ObservableObject
         Services = services;
         _theme = services.Theme;
         _backdrop = services.Backdrop;
+        _accent = services.Accent;
         _devOptions = services.DevOptions;
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(ShowCompactIntake) or nameof(HasQueue))
+            {
+                OnPropertyChanged(nameof(ShowHeroIntake));
+                OnPropertyChanged(nameof(ShowCompactStrip));
+            }
+        };
+        _notify = services.NotifyEnabled;
+        _startWithWindows = StartupRegistration.IsEnabled();
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); ToastVisible = false; };
         _geminiRetry.Tick += async (_, _) => { _geminiRetry.Stop(); await CheckGeminiAsync(false); };
         Watch = new WatchViewModel(services.Watcher, Flash, () => IsGeminiOk);
@@ -214,6 +256,17 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ThemeLabel));
         OnPropertyChanged(nameof(ThemeIcon));
     }
+
+    partial void OnAccentChanged(string value)
+    {
+        Services.Accent = value;
+        ThemeManager.SetAccent(value);
+    }
+
+    partial void OnSearchTextChanged(string value) => RefreshVisible();
+
+    [RelayCommand]
+    private void SetAccent(string accent) => Accent = accent;
 
     partial void OnBackdropChanged(string value)
     {
@@ -308,7 +361,7 @@ public sealed partial class MainViewModel : ObservableObject
             totalRpd += used;
             totalTpd += u.Used.GetValueOrDefault("tpd");
             var lim = u.Limits.GetValueOrDefault("rpd");
-            if (u.RetryIn > 0) { m.BadgeText = $"wait {u.RetryIn}s"; m.BadgeKind = "out"; }
+            if (u.RetryIn > 0) { m.BadgeText = $"wait {FormatWait(u.RetryIn)}"; m.BadgeKind = "out"; }
             else if (lim > 0)
             {
                 var left = lim - used;
@@ -329,13 +382,14 @@ public sealed partial class MainViewModel : ObservableObject
         var current = SelectedModel?.Name;
         var names = Models.Select(m => m.Name).OrderBy(n => n == current ? 0 : 1).ToList();
         UsageLines.Clear();
+        var allLines = new List<UsageLineVm>();
         foreach (var n in names)
         {
             var u = Usage.Models.GetValueOrDefault(n)
                     ?? new ModelUsage(new Dictionary<string, long> { ["rpm"] = 0, ["tpm"] = 0, ["rpd"] = 0, ["tpd"] = 0 }, new Dictionary<string, long>(), 0);
             string left, kind;
             string? tip = null;
-            if (u.RetryIn > 0) { left = $"Blocked · retry in {u.RetryIn}s"; kind = "out"; }
+            if (u.RetryIn > 0) { left = $"Rate-limited · {FormatWait(u.RetryIn)}"; kind = "out"; }
             else if (u.Limits.TryGetValue("rpd", out var lim) && lim > 0)
             {
                 var l = Math.Max(0, lim - u.Used["rpd"]);
@@ -343,10 +397,69 @@ public sealed partial class MainViewModel : ObservableObject
                 kind = l == 0 ? "out" : (double)l / lim < 0.2 ? "low" : "";
             }
             else { left = "Unknown"; kind = "unknown"; tip = "Not known until Google reports this model's daily limit"; }
-            UsageLines.Add(new UsageLineVm(n, n == current, Cell(u, "rpm"), Cell(u, "tpm"), Cell(u, "rpd"), Cell(u, "tpd"), left, kind, tip));
+            allLines.Add(new UsageLineVm(n, n == current, Cell(u, "rpm"), Cell(u, "tpm"), Cell(u, "rpd"), Cell(u, "tpd"), left, kind, tip));
         }
 
+        UsageAllCount = allLines.Count;
+        UsageLimitedCount = allLines.Count(l => l.LeftKind == "out");
+        UsageAvailableCount = UsageAllCount - UsageLimitedCount;
+        foreach (var l in allLines.Where(l => UsageFilter switch
+        {
+            "available" => l.LeftKind != "out",
+            "limited" => l.LeftKind == "out",
+            _ => true,
+        })) UsageLines.Add(l);
+
+        var active = allLines.FirstOrDefault(l => l.Current);
+        ActiveModelLimited = active?.LeftKind == "out";
+        ActiveModelStatus = ActiveModelLimited ? "Rate-limited" : "Available";
+        AlternativeModel = ActiveModelLimited ? allLines.FirstOrDefault(l => !l.Current && l.LeftKind != "out")?.Name : null;
+        OnPropertyChanged(nameof(HasAlternativeModel));
+        ResetsIn = TimeUntilPacificMidnight();
+        UsageBanner = ActiveModelLimited
+            ? $"{active!.Name} resets in {ResetsIn}. Extraction can keep going on a model that still has quota."
+            : "";
+
         OnPropertyChanged(nameof(Usage));
+    }
+
+    [ObservableProperty] private string _usageFilter = "all";
+    [ObservableProperty] private int _usageAllCount;
+    [ObservableProperty] private int _usageAvailableCount;
+    [ObservableProperty] private int _usageLimitedCount;
+    [ObservableProperty] private bool _activeModelLimited;
+    [ObservableProperty] private string _activeModelStatus = "Available";
+    [ObservableProperty] private string? _alternativeModel;
+    [ObservableProperty] private string _resetsIn = "";
+    [ObservableProperty] private string _usageBanner = "";
+    public bool HasAlternativeModel => AlternativeModel is not null;
+    public string SwitchModelLabel => AlternativeModel is null ? "" : $"Switch to {AlternativeModel}";
+    partial void OnAlternativeModelChanged(string? value) => OnPropertyChanged(nameof(SwitchModelLabel));
+    partial void OnUsageFilterChanged(string value) => RefreshUsage();
+
+    [RelayCommand]
+    private void SetUsageFilter(string filter) => UsageFilter = filter;
+
+    [RelayCommand]
+    private void SwitchToAlternative()
+    {
+        if (AlternativeModel is { } name && Models.FirstOrDefault(m => m.Name == name) is { } m) SelectedModel = m;
+    }
+
+    private static string FormatWait(long seconds) =>
+        seconds >= 3600 ? $"{seconds / 3600} h {seconds % 3600 / 60} m" : seconds >= 60 ? $"{seconds / 60} m" : $"{seconds}s";
+
+    [ObservableProperty] private bool _settingsModelOpen;
+
+    /// <summary>Gemini counters reset at midnight Pacific time.</summary>
+    private static string TimeUntilPacificMidnight()
+    {
+        TimeZoneInfo tz;
+        try { tz = TimeZoneInfo.FindSystemTimeZoneById("Pacific Standard Time"); }
+        catch (Exception) { tz = TimeZoneInfo.Utc; }
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, tz);
+        var left = now.Date.AddDays(1) - now.DateTime;
+        return $"{(int)left.TotalHours} h {left.Minutes} m";
     }
 
     [RelayCommand]
@@ -558,7 +671,9 @@ public sealed partial class MainViewModel : ObservableObject
         if (type != ActiveType) ActiveType = type; // rebuilds the columns
         VisibleRows.Clear();
         int n = 0;
-        foreach (var r in _rows.Where(r => r.DocType == ActiveType))
+        var q = SearchText.Trim();
+        foreach (var r in _rows.Where(r => r.DocType == ActiveType &&
+                     (q.Length == 0 || r.Row.Values.Values.Any(v => v?.Contains(q, StringComparison.OrdinalIgnoreCase) == true))))
         {
             r.Number = ++n;
             VisibleRows.Add(r);

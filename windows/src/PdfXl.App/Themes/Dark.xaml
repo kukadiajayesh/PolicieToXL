@@ -22,7 +22,7 @@
   <!-- Typography -->
   <SolidColorBrush x:Key="Text" Color="#FFFFFF" />
   <SolidColorBrush x:Key="TextSecondary" Color="#CFCFCF" />
-  <SolidColorBrush x:Key="Muted" Color="#9E9E9E" />
+  <SolidColorBrush x:Key="Muted" Color="#A3A3A3" />
 
   <!-- Windows 11 Fluent Accent (Light Blue on Dark, WinUI 3 SystemAccentColorLight2) -->
   <SolidColorBrush x:Key="Brand" Color="#60CDFF" />
