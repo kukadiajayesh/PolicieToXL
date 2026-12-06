@@ -1,0 +1,41 @@
+<Window x:Class="PdfXl.App.Views.HistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Task history" Width="560" Height="560" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Panel}" Foreground="{DynamicResource Text}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+  <DockPanel Margin="22,18,22,18">
+    <TextBlock x:Name="Heading" DockPanel.Dock="Top" Style="{StaticResource H1}" Margin="0,0,0,12" />
+    <Button x:Name="ClearButton" DockPanel.Dock="Bottom" Style="{StaticResource BtnGhost}" Content="Clear history"
+            HorizontalAlignment="Left" Margin="0,12,0,0" Click="OnClear" />
+    <Grid>
+      <TextBlock x:Name="Empty" Text="No tasks yet — each batch of uploads will be logged here." Style="{StaticResource MutedText}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+      <ListBox x:Name="List" SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               MouseLeftButtonUp="OnPick" KeyDown="OnListKey">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Border Style="{StaticResource Badge}" Background="{DynamicResource GreenSoft}" Margin="6,0,0,0"
+                        Visibility="{Binding HasDone, Converter={StaticResource BoolVis}}">
+                  <TextBlock Text="{Binding DoneText}" Foreground="{DynamicResource Green}" FontSize="11" />
+                </Border>
+                <Border Style="{StaticResource Badge}" Background="{DynamicResource RedSoft}" Margin="6,0,0,0"
+                        Visibility="{Binding HasErrors, Converter={StaticResource BoolVis}}">
+                  <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource Red}" FontSize="11" />
+                </Border>
+                <Border Style="{StaticResource Badge}" Margin="6,0,0,0" Visibility="{Binding IsEmpty, Converter={StaticResource BoolVis}}">
+                  <TextBlock Text="Empty" FontSize="11" />
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding Time}" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding TypeLabel}" Foreground="{DynamicResource Muted}" Margin="12,0,0,0" />
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+  </DockPanel>
+</Window>

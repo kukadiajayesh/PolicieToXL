@@ -1,0 +1,196 @@
+{
+ "display": [
+  {
+   "col": "Premium",
+   "raw": "12345",
+   "expected": "₹12,345"
+  },
+  {
+   "col": "Premium",
+   "raw": "₹1,23,456.00",
+   "expected": "₹1,23,456"
+  },
+  {
+   "col": "Premium",
+   "raw": "1234567.5",
+   "expected": "₹12,34,568"
+  },
+  {
+   "col": "Premium",
+   "raw": "  999 ",
+   "expected": "₹999"
+  },
+  {
+   "col": "Premium",
+   "raw": "2.5",
+   "expected": "₹3"
+  },
+  {
+   "col": "Premium",
+   "raw": "-2.5",
+   "expected": "₹-2"
+  },
+  {
+   "col": "Premium",
+   "raw": "0",
+   "expected": "₹0"
+  },
+  {
+   "col": "Premium",
+   "raw": "abc",
+   "expected": "abc"
+  },
+  {
+   "col": "Premium",
+   "raw": "12abc",
+   "expected": "₹12"
+  },
+  {
+   "col": "Premium",
+   "raw": "",
+   "expected": ""
+  },
+  {
+   "col": "Premium",
+   "raw": "1e3",
+   "expected": "₹1,000"
+  },
+  {
+   "col": "Premium",
+   "raw": "100000000",
+   "expected": "₹10,00,00,000"
+  },
+  {
+   "col": "Premium",
+   "raw": "45,000.49",
+   "expected": "₹45,000"
+  },
+  {
+   "col": "Date Start",
+   "raw": "5/3/24",
+   "expected": "05/03/24"
+  },
+  {
+   "col": "Date Start",
+   "raw": "05/03/1999",
+   "expected": "05/03/99"
+  },
+  {
+   "col": "Date Start",
+   "raw": "31/02/2024",
+   "expected": "02/03/24"
+  },
+  {
+   "col": "Date Start",
+   "raw": "12-Jan-2025",
+   "expected": "12/01/25"
+  },
+  {
+   "col": "Date Start",
+   "raw": "3 Feb, 2026",
+   "expected": "03/02/26"
+  },
+  {
+   "col": "Date Start",
+   "raw": "Mar 7, 2027",
+   "expected": "07/03/27"
+  },
+  {
+   "col": "Date Start",
+   "raw": "9 Apr '25",
+   "expected": "09/04/25"
+  },
+  {
+   "col": "Date Start",
+   "raw": "2024-01-05",
+   "expected": "2024-01-05"
+  },
+  {
+   "col": "Date Start",
+   "raw": "13/13/2020",
+   "expected": "13/01/21"
+  },
+  {
+   "col": "Date Start",
+   "raw": "1-Foo-2024",
+   "expected": "1-Foo-2024"
+  },
+  {
+   "col": "Date Start",
+   "raw": " 01/01/49 ",
+   "expected": "01/01/49"
+  },
+  {
+   "col": "Date Start",
+   "raw": "01/01/50",
+   "expected": "01/01/50"
+  },
+  {
+   "col": "End Date",
+   "raw": "29/02/2023",
+   "expected": "01/03/23"
+  },
+  {
+   "col": "Party Name",
+   "raw": "MR RAMESH KUMAR",
+   "expected": "Mr Ramesh Kumar"
+  },
+  {
+   "col": "Party Name",
+   "raw": "o'brien-smith jr.",
+   "expected": "O'Brien-Smith Jr."
+  },
+  {
+   "col": "Party Name",
+   "raw": "ÉCOLE test",
+   "expected": "éCole Test"
+  },
+  {
+   "col": "Party Name",
+   "raw": "a_b c",
+   "expected": "A_b C"
+  },
+  {
+   "col": "Type of Insurance",
+   "raw": "COMPREHENSIVE (PACKAGE)",
+   "expected": "Comprehensive (Package)"
+  },
+  {
+   "col": "Policy No.",
+   "raw": "P 12 34\t56",
+   "expected": "P123456"
+  },
+  {
+   "col": "Policy No.",
+   "raw": "ABC",
+   "expected": "ABC"
+  },
+  {
+   "col": "Reg Number",
+   "raw": "GJ 03 AB 1234",
+   "expected": "GJ 03 AB 1234"
+  }
+ ],
+ "tsv": {
+  "rows": [
+   {
+    "Party Name": "a\tb",
+    "Premium": "1000",
+    "Date Start": "1/2/24",
+    "Policy No.": "P \"1\""
+   },
+   {
+    "Party Name": "line1\nline2",
+    "Premium": "",
+    "Date Start": ""
+   }
+  ],
+  "cols": [
+   "Party Name",
+   "Premium",
+   "Date Start",
+   "Policy No."
+  ],
+  "expected": "\"A\tB\"\t₹1,000\t01/02/24\t\"P\"\"1\"\"\"\n\"Line1\nLine2\"\t\t\t\n"
+ }
+}

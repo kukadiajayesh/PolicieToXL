@@ -1,0 +1,1313 @@
+{
+ "documents": [
+  {
+   "path": "PDFs/Insurance/18-02-2026_policyDoc (1).pdf",
+   "text_chars": 11237,
+   "text_poor": false,
+   "pages": 4,
+   "words_per_page": [
+    385,
+    44,
+    967,
+    77
+   ],
+   "targets": {
+    "p0-0": "Date: Feb 18, 2026",
+    "p0-1": "Period of Insurance Feb 20, 2026 to Feb 19, 2027",
+    "p0-2": "Claims Made Under Previous Policy 0",
+    "p1-3": "Feb 18, 2026"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      26.0,
+      69.0,
+      97.99987999999996,
+      77.0
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      29.25,
+      247.62,
+      301.2498499999999,
+      255.62
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      29.25,
+      350.62,
+      194.05,
+      358.62
+     ]
+    },
+    "p1-3": {
+     "page": 0,
+     "bbox": [
+      48.57784,
+      69.0,
+      97.99987999999996,
+      77.0
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/18-02-2026_policyDoc.pdf",
+   "text_chars": 10929,
+   "text_poor": false,
+   "pages": 3,
+   "words_per_page": [
+    379,
+    973,
+    77
+   ],
+   "targets": {
+    "p0-0": "Date: Feb 18, 2026",
+    "p0-1": "Insured & Vehicle Details",
+    "p0-2": "Engine No. JC44E2413331",
+    "p1-3": "Relationship : - - RTO Location : GUJARAT-RAJKOT",
+    "p1-4": "LIABILITY (`)",
+    "p1-5": "Total Premium Payable In ` 843.00"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      26.0,
+      69.0,
+      97.99987999999996,
+      77.0
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      29.25,
+      226.25,
+      122.25023999999999,
+      234.25
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      29.25,
+      297.62,
+      247.24997000000002,
+      305.62
+     ]
+    },
+    "p1-4": {
+     "page": 0,
+     "bbox": [
+      171.09775999999994,
+      558.0,
+      197.97392,
+      566.0
+     ]
+    },
+    "p1-3": {
+     "page": 1,
+     "bbox": [
+      18.25,
+      114.75,
+      498.00005999999996,
+      121.75
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      275.5,
+      361.25,
+      576.0000500000001,
+      368.25
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/6170521483-00.pdf",
+   "text_chars": 14681,
+   "text_poor": false,
+   "pages": 7,
+   "words_per_page": [
+    247,
+    253,
+    475,
+    417,
+    220,
+    282,
+    409
+   ],
+   "targets": {
+    "p0-0": "Insured Details – Key Information for You",
+    "p0-1": "Contact No. +91 96**75**81",
+    "p0-2": "Wordings.",
+    "p1-3": "Certi\u0000cate of Insurance Cum Policy Schedule",
+    "p1-4": "Zone Details: Battery Details:",
+    "p1-5": "Basic TP Premium ₹ 714.00"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      23.25364998309788,
+      101.208228578584,
+      187.2506443713971,
+      109.46188014668189
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      35.258961354876554,
+      211.50702680680058,
+      165.58993738152884,
+      219.76067837489848
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      23.25364998309788,
+      354.82043130740846,
+      61.99100298948158,
+      363.0740828755063
+     ]
+    },
+    "p1-3": {
+     "page": 1,
+     "bbox": [
+      210.41457843922555,
+      96.70624535816671,
+      387.59001048957026,
+      104.9598969262646
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      23.25364998309788,
+      324.05682946122545,
+      362.6260848596855,
+      332.3104810293233
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      31.999706900428826,
+      605.4313147372881,
+      554.7524703508373,
+      613.6849663053858
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/6170538694-00.pdf",
+   "text_chars": 14703,
+   "text_poor": false,
+   "pages": 7,
+   "words_per_page": [
+    247,
+    254,
+    475,
+    417,
+    220,
+    283,
+    409
+   ],
+   "targets": {
+    "p0-0": "Insured Details – Key Information for You",
+    "p0-1": "Contact No. +91 96**75**81",
+    "p0-2": "Wordings.",
+    "p1-3": "Certi\u0000cate of Insurance Cum Policy Schedule",
+    "p1-4": "Zone Details: Battery Details:",
+    "p1-5": "Third-Party (TP) Premium"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      23.25364998309788,
+      101.208228578584,
+      187.2506443713971,
+      109.46188014668189
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      35.258961354876554,
+      211.50702680680058,
+      165.58993738152884,
+      219.76067837489848
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      23.25364998309788,
+      354.82043130740846,
+      61.99100298948158,
+      363.0740828755063
+     ]
+    },
+    "p1-3": {
+     "page": 1,
+     "bbox": [
+      210.41457843922555,
+      96.70624535816671,
+      387.59001048957026,
+      104.9598969262646
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      23.25364998309788,
+      324.05682946122545,
+      362.6260848596855,
+      332.3104810293233
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      31.999706900428826,
+      584.4220198366753,
+      132.61123601663263,
+      592.6756714047731
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/6170538701-00.pdf",
+   "text_chars": 14717,
+   "text_poor": false,
+   "pages": 7,
+   "words_per_page": [
+    246,
+    254,
+    475,
+    417,
+    220,
+    282,
+    409
+   ],
+   "targets": {
+    "p0-0": "Insured Details – Key Information for You",
+    "p0-1": "Contact No. +91 96**75**81",
+    "p0-2": "Wordings.",
+    "p1-3": "Certi\u0000cate of Insurance Cum Policy Schedule",
+    "p1-4": "EV) Driver)",
+    "p1-5": "Third-Party (TP) Premium"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      23.25364998309788,
+      101.208228578584,
+      187.2506443713971,
+      109.46188014668189
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      35.258961354876554,
+      211.50702680680058,
+      165.58993738152884,
+      219.76067837489848
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      23.25364998309788,
+      354.82043130740846,
+      61.99100298948158,
+      363.0740828755063
+     ]
+    },
+    "p1-3": {
+     "page": 1,
+     "bbox": [
+      210.41457843922555,
+      96.70624535816671,
+      387.59001048957026,
+      104.9598969262646
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      31.999706900428826,
+      272.2839241704298,
+      337.25328713722524,
+      280.5375757385277
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      31.999706900428826,
+      584.4220198366753,
+      132.61123601663263,
+      592.6756714047731
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/815089609_1.pdf",
+   "text_chars": 52013,
+   "text_poor": false,
+   "pages": 12,
+   "words_per_page": [
+    709,
+    539,
+    575,
+    874,
+    288,
+    383,
+    505,
+    303,
+    304,
+    1719,
+    1043,
+    272
+   ],
+   "targets": {
+    "p0-0": "BAJAJ GENERAL INSURANCE LIMITED",
+    "p0-1": "No. DHARAM NAGAR 150 FEET No. DHARAM NAGAR 150 FEET",
+    "p0-2": "5. Cover/s required:",
+    "p1-3": "BAJAJ GENERAL INSURANCE LIMITED",
+    "p1-4": "10. Sum Insured (SI) for Home Building: __________________________________",
+    "p1-5": "Location 1 Above 10Years"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      190.42,
+      77.0,
+      404.58399999999995,
+      89.0
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      81.0,
+      450.6275,
+      508.03499999999997,
+      458.1275
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      78.0,
+      638.1275,
+      152.43250000000003,
+      645.6275
+     ]
+    },
+    "p1-3": {
+     "page": 0,
+     "bbox": [
+      190.42,
+      77.0,
+      404.58399999999995,
+      89.0
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      78.0,
+      413.1275,
+      212.8525,
+      420.6275
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      88.0,
+      591.1275,
+      351.36,
+      598.6275
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/CLASSIC NETWORK PRIVATE LIMITED 20-05-2027.pdf",
+   "text_chars": 127129,
+   "text_poor": false,
+   "pages": 25,
+   "words_per_page": [
+    358,
+    597,
+    44,
+    725,
+    490,
+    668,
+    692,
+    599,
+    751,
+    704,
+    717,
+    670,
+    633,
+    1121,
+    1072,
+    519,
+    385,
+    795,
+    984,
+    675,
+    1800,
+    1335,
+    1364,
+    1704,
+    805
+   ],
+   "targets": {
+    "p0-0": "UIN IRDAN115CP0001V01202021",
+    "p0-1": "Not Applicable",
+    "p0-2": "XI 21/05/2026",
+    "p1-3": "Aggregate: 250,000,000 - KM: 20",
+    "p1-4": "COVERAGE JURISDICTION ENDORSEMENT",
+    "p1-5": "SPECIAL ENDORSEMENTS:"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      55.68,
+      91.84160000000008,
+      163.10760000000005,
+      98.80160000000001
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      282.65,
+      250.99160000000006,
+      330.93847999999997,
+      257.9516
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      55.68,
+      465.09159999999997,
+      231.33512,
+      472.41159999999996
+     ]
+    },
+    "p1-3": {
+     "page": 1,
+     "bbox": [
+      55.68,
+      193.60160000000008,
+      161.68776000000008,
+      200.5616
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      55.68,
+      461.0116,
+      201.666,
+      467.97159999999997
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      55.68,
+      571.2916,
+      147.75384,
+      578.2516
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/DELA MAHEBUBBHAI ABHARAMBHAI.pdf",
+   "text_chars": 19694,
+   "text_poor": false,
+   "pages": 12,
+   "words_per_page": [
+    206,
+    242,
+    269,
+    271,
+    504,
+    512,
+    197,
+    113,
+    242,
+    82,
+    344,
+    152
+   ],
+   "targets": {
+    "p0-0": "Please scan the",
+    "p0-1": "Brokers Pvt Ltd",
+    "p0-2": "18/05/2026T00: 18/05/2026T00:",
+    "p1-3": "Model & Variant Number Year",
+    "p1-4": "Accessory (Rs.) (Rs.)",
+    "p1-5": "Own Damage Basic 773.50 Basic TP 7,267.00"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      264.0,
+      207.65599999999995,
+      324.00005999999996,
+      215.65599999999995
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      427.64,
+      371.75,
+      484.4455,
+      380.25
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      33.75,
+      490.0,
+      280.196,
+      503.25
+     ]
+    },
+    "p1-3": {
+     "page": 1,
+     "bbox": [
+      73.28,
+      183.35000000000002,
+      370.908,
+      193.60000000000002
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      215.5,
+      405.78999999999996,
+      338.183,
+      414.28999999999996
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      34.5,
+      629.24,
+      560.998,
+      637.74
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/GJ03BW8304 MR BHAVESHBHAI KHIT.pdf",
+   "text_chars": 41141,
+   "text_poor": false,
+   "pages": 10,
+   "words_per_page": [
+    1059,
+    144,
+    1145,
+    397,
+    194,
+    598,
+    620,
+    529,
+    305,
+    1374
+   ],
+   "targets": {
+    "p0-0": "2315208641026000000",
+    "p0-1": "Mfg Year 2021 Customer Id 101414636726",
+    "p0-2": "Trailer Chassis No",
+    "p1-3": "2315208641026000000",
+    "p1-4": "Broker Code : 200836078494 Tel No. : 91-1800267601",
+    "p1-5": "SP Contact No:- 91-1800267601"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      374.0,
+      28.476999999999975,
+      434.9999,
+      35.476999999999975
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      240.25,
+      172.44899999999996,
+      527.24606,
+      179.94899999999996
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      25.25,
+      279.06899999999996,
+      84.82609000000002,
+      286.06899999999996
+     ]
+    },
+    "p1-3": {
+     "page": 0,
+     "bbox": [
+      374.0,
+      28.476999999999975,
+      434.9999,
+      35.476999999999975
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      136.25,
+      110.769,
+      293.03459999999995,
+      117.769
+     ]
+    },
+    "p1-5": {
+     "page": 1,
+     "bbox": [
+      136.25,
+      134.769,
+      228.29188,
+      141.769
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Insurance/GJ03BY8676 SHREEYA PEANUTS PVT LTD .pdf",
+   "text_chars": 9623,
+   "text_poor": false,
+   "pages": 2,
+   "words_per_page": [
+    632,
+    830
+   ],
+   "targets": {
+    "p0-0": "RAJASTHAN-302022",
+    "p0-1": "PSN000074255- Mobile No.-8128532533-",
+    "p0-2": "A. OWN DAMAGE B. LIABILITY",
+    "p1-3": "RAJASTHAN-302022",
+    "p1-4": "Agreement Number :",
+    "p1-5": "PLACE : RAJKOT"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      249.696,
+      29.07979299999988,
+      338.201165,
+      38.078792999999905
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      141.264,
+      334.722,
+      288.92199999999997,
+      341.722
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      136.728,
+      609.4019999999999,
+      466.07399999999996,
+      616.4019999999999
+     ]
+    },
+    "p1-3": {
+     "page": 0,
+     "bbox": [
+      249.696,
+      29.07979299999988,
+      338.201165,
+      38.078792999999905
+     ]
+    },
+    "p1-5": {
+     "page": 0,
+     "bbox": [
+      43.488,
+      731.1419999999999,
+      107.154,
+      737.1419999999999
+     ]
+    },
+    "p1-4": {
+     "page": 1,
+     "bbox": [
+      36.936,
+      220.67499999999995,
+      102.97200000000001,
+      226.67499999999995
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Vehical Fitness/GJ01TJ3092 AMIT BHAI PASSING AHEMDABAD .pdf",
+   "text_chars": 548,
+   "text_poor": false,
+   "pages": 1,
+   "words_per_page": [
+    83
+   ],
+   "targets": {
+    "p0-0": "CERTIFICATE OF FITNESS",
+    "p0-1": "Date: 08-07-2026",
+    "p0-2": "From 11-07-2026 to 10-07-2028"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      224.83,
+      94.38400000000001,
+      370.174,
+      106.38400000000001
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      66.0,
+      232.38400000000001,
+      150.982,
+      244.38400000000001
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      75.0,
+      312.034,
+      267.112,
+      324.034
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Vehical Fitness/GJ01TJ3123 AMIT BHAI PASSING AHEMDABAD .pdf",
+   "text_chars": 548,
+   "text_poor": false,
+   "pages": 1,
+   "words_per_page": [
+    83
+   ],
+   "targets": {
+    "p0-0": "CERTIFICATE OF FITNESS",
+    "p0-1": "Date: 10-07-2026",
+    "p0-2": "From 10-07-2026 to 09-07-2028"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      224.83,
+      94.38400000000001,
+      370.174,
+      106.38400000000001
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      66.0,
+      232.38400000000001,
+      150.982,
+      244.38400000000001
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      75.0,
+      312.034,
+      267.112,
+      324.034
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Vehical Fitness/GJ01TJ3653 SANJAYBHAI PASSING AHEMDABAD .pdf",
+   "text_chars": 548,
+   "text_poor": false,
+   "pages": 1,
+   "words_per_page": [
+    83
+   ],
+   "targets": {
+    "p0-0": "CERTIFICATE OF FITNESS",
+    "p0-1": "Date: 20-07-2026",
+    "p0-2": "From 22-07-2026 to 21-07-2028"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      224.83,
+      94.38400000000001,
+      370.174,
+      106.38400000000001
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      66.0,
+      232.38400000000001,
+      150.982,
+      244.38400000000001
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      75.0,
+      312.034,
+      267.112,
+      324.034
+     ]
+    }
+   }
+  },
+  {
+   "path": "PDFs/Vehical Fitness/GJ02AT7916 KEYUR BHAI PASSING MEHSANA .pdf",
+   "text_chars": 548,
+   "text_poor": false,
+   "pages": 1,
+   "words_per_page": [
+    83
+   ],
+   "targets": {
+    "p0-0": "CERTIFICATE OF FITNESS",
+    "p0-1": "Date: 15-07-2026",
+    "p0-2": "From 16-07-2026 to 15-07-2028"
+   },
+   "locations": {
+    "p0-0": {
+     "page": 0,
+     "bbox": [
+      224.83,
+      94.38400000000001,
+      370.174,
+      106.38400000000001
+     ]
+    },
+    "p0-1": {
+     "page": 0,
+     "bbox": [
+      66.0,
+      232.38400000000001,
+      150.982,
+      244.38400000000001
+     ]
+    },
+    "p0-2": {
+     "page": 0,
+     "bbox": [
+      75.0,
+      312.034,
+      267.112,
+      324.034
+     ]
+    }
+   }
+  }
+ ],
+ "llm_json": [
+  {
+   "raw": "{\"Party Name\": \"  A B C  \", \"Premium\": 12345}",
+   "parsed": {
+    "Party Name": "  A B C  ",
+    "Premium": 12345
+   },
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "A B C",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "12345",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "```json\n{\"Policy No.\": \"P 12 34\", \"NCB (applied this yr)\": \"25%\"}\n```",
+   "parsed": {
+    "Policy No.": "P 12 34",
+    "NCB (applied this yr)": "25%"
+   },
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "P 12 34",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "25%",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "Sure! Here it is: {\"Document Type\": \"Vehicle Fitness\", \"Vehicle No\": \"GJ03AB1234\"} hope that helps",
+   "parsed": {
+    "Document Type": "Vehicle Fitness",
+    "Vehicle No": "GJ03AB1234"
+   },
+   "normalized": {
+    "Document Type": "Vehicle Fitness",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "GJ03AB1234",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "[1, 2, 3]",
+   "parsed": {},
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "\"just a string\"",
+   "parsed": {},
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "not json at all",
+   "parsed": {},
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "",
+   "parsed": {},
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "{\"Premium\": 12.5, \"Reg Number\": null, \"Date\": true, \"Start Date\": false}",
+   "parsed": {
+    "Premium": 12.5,
+    "Reg Number": null,
+    "Date": true,
+    "Start Date": false
+   },
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "12.5",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "True",
+    "Start Date": "False",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "{\"Party Name\": \"x\", \"Party Name\": \"y\"}",
+   "parsed": {
+    "Party Name": "y"
+   },
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "y",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  },
+  {
+   "raw": "{\"broken\": ",
+   "parsed": {},
+   "normalized": {
+    "Document Type": "",
+    "Party Name": "",
+    "Insurance Company": "",
+    "Policy No.": "",
+    "Reg Number": "",
+    "Vehicle No": "",
+    "Type of Insurance": "",
+    "Premium": "",
+    "Date Start": "",
+    "End Date": "",
+    "Date": "",
+    "Start Date": "",
+    "Expiry Date": "",
+    "NCB (applied this yr)": "",
+    "Source File": ""
+   }
+  }
+ ],
+ "recommended": [
+  {
+   "names": [
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash-lite"
+   ],
+   "expected": "gemini-3-flash-preview"
+  },
+  {
+   "names": [
+    "gemini-3-pro-preview",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash"
+   ],
+   "expected": "gemini-3-flash-preview"
+  },
+  {
+   "names": [
+    "gemini-3.1-flash",
+    "gemini-3.1-flash-001",
+    "gemini-3.1-pro"
+   ],
+   "expected": "gemini-3.1-flash-001"
+  },
+  {
+   "names": [
+    "gemini-flash-latest",
+    "gemini-pro-latest"
+   ],
+   "expected": "gemini-flash-latest"
+  },
+  {
+   "names": [
+    "gemini-pro-latest",
+    "gemini-exp-1206"
+   ],
+   "expected": "gemini-pro-latest"
+  },
+  {
+   "names": [
+    "gemma-3-27b-it"
+   ],
+   "expected": "gemma-3-27b-it"
+  },
+  {
+   "names": [],
+   "expected": ""
+  }
+ ],
+ "usable": {
+  "gemini-2.5-flash": true,
+  "gemini-2.0-flash": false,
+  "gemini-1.5-pro": false,
+  "gemini-flash-latest": true,
+  "gemini-2.5-flash-preview-tts": false,
+  "gemini-2.5-flash-image": false,
+  "gemini-3-pro-preview": true,
+  "gemini-robotics-er-1.5-preview": false,
+  "gemini-2.5-computer-use-preview": false,
+  "gemini-10-flash": true
+ },
+ "limit_kind": [
+  {
+   "quota_id": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+   "metric": "x/requests",
+   "expected": "rpd"
+  },
+  {
+   "quota_id": "GenerateContentInputTokensPerModelPerMinute-FreeTier",
+   "metric": "x/input_token_count",
+   "expected": "tpm"
+  },
+  {
+   "quota_id": "GenerateRequestsPerMinutePerProjectPerModel",
+   "metric": "",
+   "expected": "rpm"
+  },
+  {
+   "quota_id": "SomethingElse",
+   "metric": "per_day_tokens",
+   "expected": "tpd"
+  },
+  {
+   "quota_id": "Unknown",
+   "metric": "metric",
+   "expected": null
+  }
+ ],
+ "rate_limit_body": {
+  "error": {
+   "code": 429,
+   "details": [
+    {
+     "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+     "violations": [
+      {
+       "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+       "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+       "quotaDimensions": {
+        "location": "global",
+        "model": "gemini-2.5-pro"
+       },
+       "quotaValue": "50"
+      },
+      {
+       "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_input_token_count",
+       "quotaId": "GenerateContentInputTokensPerModelPerMinute-FreeTier",
+       "quotaValue": "250000"
+      }
+     ]
+    },
+    {
+     "@type": "type.googleapis.com/google.rpc.RetryInfo",
+     "retryDelay": "17s"
+    }
+   ]
+  }
+ }
+}

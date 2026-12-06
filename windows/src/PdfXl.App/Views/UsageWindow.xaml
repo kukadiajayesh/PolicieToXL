@@ -1,0 +1,60 @@
+<Window x:Class="PdfXl.App.Views.UsageWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gemini usage &amp; limits" Width="860" Height="520" MinHeight="300"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Panel}" Foreground="{DynamicResource Text}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+  <DockPanel Margin="22,18,22,18">
+    <TextBlock DockPanel.Dock="Top" Text="Gemini usage &amp; limits" Style="{StaticResource H1}" Margin="0,0,0,8" />
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource MutedText}" Margin="0,0,0,12">
+      Counts are requests this app sent with your key. Google doesn't publish your quota through the API, so a limit
+      appears here the first time Google reports it in a rate-limit error. Daily counts reset at midnight Pacific time.
+      Usage of the same key from other apps isn't included. See your real quota on
+      <Hyperlink NavigateUri="https://aistudio.google.com/usage" RequestNavigate="OnLink" Foreground="{DynamicResource Brand}">Google AI Studio</Hyperlink>.
+    </TextBlock>
+    <DataGrid x:Name="Table" IsReadOnly="True" SelectionUnit="FullRow" CanUserReorderColumns="False" HeadersVisibility="Column">
+      <DataGrid.Columns>
+        <DataGridTemplateColumn Header="Model" Width="2*">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{Binding Name}" />
+                <Border Style="{StaticResource Badge}" Margin="8,0,0,0" Visibility="{Binding Current, Converter={StaticResource BoolVis}}">
+                  <TextBlock Text="in use" FontSize="11" />
+                </Border>
+              </StackPanel>
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+        <DataGridTextColumn Header="Requests / min" Binding="{Binding Rpm}" Width="*" />
+        <DataGridTextColumn Header="Tokens / min" Binding="{Binding Tpm}" Width="*" />
+        <DataGridTextColumn Header="Requests today" Binding="{Binding Rpd}" Width="*" />
+        <DataGridTextColumn Header="Tokens today" Binding="{Binding Tpd}" Width="*" />
+        <DataGridTemplateColumn Header="Left today" Width="1.4*">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding Left}" ToolTip="{Binding LeftTip}">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding LeftKind}" Value="out">
+                        <Setter Property="Foreground" Value="{DynamicResource Red}" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding LeftKind}" Value="low">
+                        <Setter Property="Foreground" Value="{DynamicResource Amber}" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding LeftKind}" Value="unknown">
+                        <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
+  </DockPanel>
+</Window>

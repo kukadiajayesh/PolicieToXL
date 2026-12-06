@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- All extraction / preview / watcher logic. Cross-platform on purpose so the
+       test suite runs on macOS as well as Windows; Windows-only pieces (DPAPI)
+       are injected by PdfXl.App through interfaces. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>PdfXl.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="PDFtoImage" Version="5.4.0" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Extraction\Prompts\*.txt" />
+    <InternalsVisibleTo Include="PdfXl.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- NotifyIcon (tray) lives in WinForms. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>PdfXl.App</RootNamespace>
+    <AssemblyName>InsurancePolicyExtractor</AssemblyName>
+    <!-- Ship English resources only (the framework otherwise adds ~13 languages). -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>..\..\..\assets\icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WinForms and WPF both define e.g. Application/MessageBox: keep the
+         WinForms global usings out so WPF types win unqualified. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.IO" />
+    <Using Include="System.Linq" />
+    <Using Include="System.Threading" />
+    <Using Include="System.Threading.Tasks" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PdfXl.Core\PdfXl.Core.csproj" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="..\..\..\assets\icon.png" Link="Assets\icon.png" />
+    <Content Include="..\..\..\assets\icon.ico" Link="Assets\icon.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Native debug symbols from packages (libSkiaSharp.pdb alone is ~85 MB) aren't needed by users;
+       our own .pdb files stay so crash logs have line numbers. -->
+  <Target Name="DropPackagePdbs" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Extension)' == '.pdb' and '%(Filename)' != 'InsurancePolicyExtractor' and '%(Filename)' != 'PdfXl.Core'" />
+    </ItemGroup>
+  </Target>
+</Project>

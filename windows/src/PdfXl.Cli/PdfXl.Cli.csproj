@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Command-line harness (port of `python extract_policies.py`): extract
+       fields from PDFs without the UI, for parity checks against the old app. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- Run on a newer runtime when only that is installed (dev Macs with the .NET 11 SDK). -->
+    <RollForward>Major</RollForward>
+    <AssemblyName>pdfxl</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\PdfXl.Core\PdfXl.Core.csproj" />
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+  </ItemGroup>
+</Project>

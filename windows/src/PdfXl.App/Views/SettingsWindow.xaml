@@ -1,0 +1,48 @@
+<Window x:Class="PdfXl.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="clr-namespace:PdfXl.App"
+        Title="Settings" Width="560" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Panel}" Foreground="{DynamicResource Text}"
+        FontFamily="{StaticResource UiFont}" FontSize="13">
+  <StackPanel Margin="22,18,22,22">
+    <TextBlock x:Name="TitleText" Text="Settings" Style="{StaticResource H1}" Margin="0,0,0,14"
+               MouseLeftButtonUp="OnTitleTap" Cursor="Arrow" />
+
+    <TextBlock Text="Gemini API key" Style="{StaticResource H2}" Margin="0,0,0,6" />
+    <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,10">
+      Used to read each PDF. Stored on this computer, encrypted with your Windows account — it is only ever sent to
+      Google's API. Get a key from
+      <Hyperlink NavigateUri="https://aistudio.google.com/apikey" RequestNavigate="OnLink" Foreground="{DynamicResource Brand}">Google AI Studio</Hyperlink>.
+    </TextBlock>
+
+    <StackPanel x:Name="KeyCurrent" Orientation="Horizontal" Margin="0,0,0,10">
+      <TextBlock x:Name="KeyMasked" FontFamily="{StaticResource MonoFont}" VerticalAlignment="Center" Margin="0,0,12,0" />
+      <TextBlock x:Name="KeyEnvNote" Style="{StaticResource MutedText}" VerticalAlignment="Center"
+                 Text="from the GEMINI_API_KEY environment variable (remove it to change the key here)" />
+      <Button x:Name="RemoveButton" Content="Remove" Padding="10,3" Click="OnRemove" />
+    </StackPanel>
+    <TextBlock x:Name="NoKey" Text="No key configured." Style="{StaticResource MutedText}" Margin="0,0,0,10" />
+
+    <DockPanel x:Name="KeyEntry">
+      <Button x:Name="SaveButton" DockPanel.Dock="Right" Style="{StaticResource BtnPrimary}" Content="Save" Margin="8,0,0,0"
+              MinWidth="90" Click="OnSave" />
+      <PasswordBox x:Name="KeyInput" PasswordChanged="OnKeyChanged" KeyDown="OnKeyDown" />
+    </DockPanel>
+    <StackPanel x:Name="KeyErrorRow" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+      <app:Glyph Kind="alert-circle" Foreground="{DynamicResource Red}" Margin="0,0,6,0" VerticalAlignment="Top" />
+      <TextBlock x:Name="KeyError" Style="{StaticResource ErrorText}" MaxWidth="480" />
+    </StackPanel>
+
+    <!-- Developer options: tap the title five times. -->
+    <StackPanel x:Name="DevPanel" Margin="0,20,0,0" Visibility="Collapsed">
+      <TextBlock Text="Parallel requests" Style="{StaticResource H2}" Margin="0,0,0,6" />
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,8"
+                 Text="How many PDFs to send to Gemini at the same time. Higher values finish faster but are more likely to hit Gemini's rate limits." />
+      <TextBox x:Name="ConcurrencyBox" Width="90" HorizontalAlignment="Left" LostFocus="OnConcurrencyCommit" />
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,12,0,0"
+                 Text="The log panel at the bottom of the main window is shown while developer options are on." />
+    </StackPanel>
+  </StackPanel>
+</Window>

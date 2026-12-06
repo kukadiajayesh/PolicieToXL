@@ -39,3 +39,10 @@ Thumbs.db
 
 # Vite writes these next to its config while bundling it
 frontend/vite.config.js.timestamp-*.mjs
+
+# .NET build output (windows/ WPF app)
+windows/**/bin/
+windows/**/obj/
+windows/**/TestResults/
+windows/publish/
+windows/installer/Output/

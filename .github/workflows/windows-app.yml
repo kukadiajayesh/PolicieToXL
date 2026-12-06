@@ -1,0 +1,71 @@
+name: Windows app (WPF)
+
+# Builds and tests the native Windows app in windows/ on every push that touches
+# it: Core tests, a smoke test that opens every window of the published exe,
+# then the self-contained x64/x86 builds and the Inno Setup installer.
+on:
+  push:
+    paths: ["windows/**", ".github/workflows/windows-app.yml", "assets/**", "PDFs/**"]
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows-app.yml"]
+  workflow_dispatch: {}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.0.0-dev' }}
+      DOTNET_NOLOGO: "1"
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: windows/global.json
+
+      - name: Test
+        run: dotnet test --project tests/PdfXl.Core.Tests -c Release
+
+      - name: Publish (x64, x86)
+        shell: pwsh
+        run: |
+          $v = $env:APP_VERSION.TrimStart('v') -replace '-.*$', ''
+          foreach ($rid in 'win-x64', 'win-x86') {
+            dotnet publish src/PdfXl.App -c Release -r $rid --self-contained -p:PublishReadyToRun=true -p:Version=$v -o publish/$rid
+            if ($LASTEXITCODE) { exit 1 }
+          }
+
+      # Opens every window once and exits: catches XAML/resource errors that only show at runtime.
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $env:PDFXL_DATA_DIR = Join-Path $env:RUNNER_TEMP 'pdfxl-smoke'
+          foreach ($rid in 'win-x64', 'win-x86') {
+            $p = Start-Process "publish/$rid/InsurancePolicyExtractor.exe" -ArgumentList '--smoke-test' -PassThru
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "$rid smoke test timed out" }
+            if ($p.ExitCode -ne 0) {
+              Get-Content (Join-Path $env:PDFXL_DATA_DIR 'crash.log') -ErrorAction SilentlyContinue
+              throw "$rid smoke test failed (exit $($p.ExitCode))"
+            }
+          }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $env:APP_VERSION = $env:APP_VERSION.TrimStart('v')
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InsurancePolicyExtractorSetup
+          path: windows/installer/Output/InsurancePolicyExtractorSetup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: InsurancePolicyExtractor-win-x64-portable
+          path: windows/publish/win-x64
