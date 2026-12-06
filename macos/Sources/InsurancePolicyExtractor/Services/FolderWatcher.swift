@@ -13,6 +13,7 @@ public final class FolderWatcher: @unchecked Sendable {
     private var recentEvents: [WatchEvent] = []
     private var currentFile: String?
     private var currentModel: String?
+    private var cachedModels: [GeminiModelInfo] = []
     private var lastError: String = ""
     private var sessionProcessedCount = 0
     private var pausedUntil: Date = .distantPast
@@ -30,25 +31,24 @@ public final class FolderWatcher: @unchecked Sendable {
     }
 
     public func getStatus() -> WatchStatus {
-        lock.lock()
-        defer { lock.unlock() }
+        lock.withLock {
+            let now = Date()
+            let pausedFor = max(0, Int(pausedUntil.timeIntervalSince(now)))
 
-        let now = Date()
-        let pausedFor = max(0, Int(pausedUntil.timeIntervalSince(now)))
-
-        return WatchStatus(
-            settings: settings,
-            isRunning: isRunning,
-            currentFile: currentFile,
-            currentModel: currentModel,
-            queuedCount: 0,
-            failures: Array(failedFiles.values),
-            unsavedRows: 0,
-            pausedFor: pausedFor,
-            lastError: lastError,
-            processedSession: sessionProcessedCount,
-            events: recentEvents
-        )
+            return WatchStatus(
+                settings: settings,
+                isRunning: isRunning,
+                currentFile: currentFile,
+                currentModel: currentModel,
+                queuedCount: 0,
+                failures: Array(failedFiles.values),
+                unsavedRows: 0,
+                pausedFor: pausedFor,
+                lastError: lastError,
+                processedSession: sessionProcessedCount,
+                events: recentEvents
+            )
+        }
     }
 
     public func configure(
@@ -58,19 +58,19 @@ public final class FolderWatcher: @unchecked Sendable {
         model: String? = nil,
         columnOrder: [String: [String]]? = nil
     ) {
-        lock.lock()
-        if let f = folder {
-            settings.folder = f
-            if excel == nil { settings.excel = FolderWatcher.defaultExcelPath(for: f) }
-        }
-        if let e = excel { settings.excel = e }
-        if let en = enabled { settings.enabled = en }
-        if let m = model { settings.model = m }
-        if let co = columnOrder { settings.columnOrder = co }
+        let shouldRun = lock.withLock {
+            if let f = folder {
+                settings.folder = f
+                if excel == nil { settings.excel = FolderWatcher.defaultExcelPath(for: f) }
+            }
+            if let e = excel { settings.excel = e }
+            if let en = enabled { settings.enabled = en }
+            if let m = model { settings.model = m }
+            if let co = columnOrder { settings.columnOrder = co }
 
-        saveSettings()
-        let shouldRun = settings.enabled && !settings.folder.isEmpty
-        lock.unlock()
+            saveSettings()
+            return settings.enabled && !settings.folder.isEmpty
+        }
 
         if shouldRun {
             start()
@@ -80,13 +80,12 @@ public final class FolderWatcher: @unchecked Sendable {
     }
 
     public func start() {
-        lock.lock()
-        guard !isRunning else {
-            lock.unlock()
-            return
+        let alreadyRunning = lock.withLock { () -> Bool in
+            guard !isRunning else { return true }
+            isRunning = true
+            return false
         }
-        isRunning = true
-        lock.unlock()
+        guard !alreadyRunning else { return }
 
         addEvent(kind: "info", name: "Watcher", detail: "Folder watching started")
         notifyStatus()
@@ -97,19 +96,55 @@ public final class FolderWatcher: @unchecked Sendable {
     }
 
     public func stop() {
-        lock.lock()
-        guard isRunning else {
-            lock.unlock()
-            return
+        let wasRunning = lock.withLock { () -> Bool in
+            guard isRunning else { return false }
+            isRunning = false
+            watchTask?.cancel()
+            watchTask = nil
+            currentFile = nil
+            currentModel = nil
+            return true
         }
-        isRunning = false
-        watchTask?.cancel()
-        watchTask = nil
-        currentFile = nil
-        currentModel = nil
-        lock.unlock()
+        guard wasRunning else { return }
 
         addEvent(kind: "info", name: "Watcher", detail: "Folder watching stopped")
+        notifyStatus()
+    }
+
+    public func retryFailed() {
+        let count = lock.withLock { () -> Int in
+            let n = failedFiles.count
+            failedFiles.removeAll()
+            seenFiles.removeAll()
+            lastError = ""
+            pausedUntil = .distantPast
+            return n
+        }
+        if count > 0 {
+            addEvent(kind: "info", name: "Watcher", detail: "Retrying \(count) failed file(s)")
+        }
+        notifyStatus()
+    }
+
+    public func clearFailures() {
+        lock.withLock {
+            failedFiles.removeAll()
+            lastError = ""
+        }
+        notifyStatus()
+    }
+
+    public func dismissError() {
+        lock.withLock {
+            lastError = ""
+        }
+        notifyStatus()
+    }
+
+    public func clearEvents() {
+        lock.withLock {
+            recentEvents.removeAll()
+        }
         notifyStatus()
     }
 
@@ -118,9 +153,9 @@ public final class FolderWatcher: @unchecked Sendable {
             do {
                 try await pollFolder()
             } catch {
-                lock.lock()
-                lastError = error.localizedDescription
-                lock.unlock()
+                lock.withLock {
+                    lastError = error.localizedDescription
+                }
             }
 
             try? await Task.sleep(nanoseconds: 5 * 1_000_000_000) // 5 seconds
@@ -128,21 +163,17 @@ public final class FolderWatcher: @unchecked Sendable {
     }
 
     private func pollFolder() async throws {
-        let (folderPath, excelPath, currentModelChoice) = {
-            lock.lock()
-            defer { lock.unlock() }
-            return (settings.folder, settings.excel, settings.model.isEmpty ? GeminiConstants.defaultModel : settings.model)
-        }()
+        let (folderPath, excelPath, configuredModel, existingModels) = lock.withLock {
+            (settings.folder, settings.excel, settings.model, cachedModels)
+        }
 
         guard !folderPath.isEmpty, FileManager.default.fileExists(atPath: folderPath) else { return }
 
         // Check if paused for rate limiting
-        lock.lock()
-        if Date() < pausedUntil {
-            lock.unlock()
-            return
+        let isPaused = lock.withLock {
+            Date() < pausedUntil
         }
-        lock.unlock()
+        if isPaused { return }
 
         let folderUrl = URL(fileURLWithPath: folderPath)
         let contents = (try? FileManager.default.contentsOfDirectory(at: folderUrl, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? []
@@ -158,58 +189,72 @@ public final class FolderWatcher: @unchecked Sendable {
             let filename = url.lastPathComponent
             if processedNames.contains(filename) { continue }
 
-            lock.lock()
-            if failedFiles[filename] != nil {
-                lock.unlock()
-                continue
+            let isFailed = lock.withLock {
+                failedFiles[filename] != nil
             }
+            if isFailed { continue }
 
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let size = (attrs?[.size] as? Int64) ?? 0
             let mtime = (attrs?[.modificationDate] as? Date) ?? now
 
-            if let prev = seenFiles[filename] {
-                // If unchanged for > 3 seconds, it is settled and ready
-                if prev.size == size && prev.mtime == mtime && now.timeIntervalSince(prev.firstSeen) >= 3.0 {
-                    candidate = url
-                    lock.unlock()
-                    break
+            let isReady = lock.withLock { () -> Bool in
+                if let prev = seenFiles[filename] {
+                    // If unchanged for > 3 seconds, it is settled and ready
+                    if prev.size == size && prev.mtime == mtime && now.timeIntervalSince(prev.firstSeen) >= 3.0 {
+                        return true
+                    }
+                } else {
+                    seenFiles[filename] = (size: size, mtime: mtime, firstSeen: now)
                 }
-            } else {
-                seenFiles[filename] = (size: size, mtime: mtime, firstSeen: now)
+                return false
             }
-            lock.unlock()
+
+            if isReady {
+                candidate = url
+                break
+            }
         }
 
         guard let targetPdf = candidate else { return }
 
         // Process candidate
         let filename = targetPdf.lastPathComponent
-        lock.lock()
-        currentFile = filename
-        currentModel = currentModelChoice
-        lock.unlock()
-
-        addEvent(kind: "found", name: filename, detail: "Extracting with \(currentModelChoice)", model: currentModelChoice)
-        notifyStatus()
-
         let apiKey = KeychainService.shared.getApiKey()
         guard !apiKey.isEmpty else {
-            lock.lock()
-            lastError = "No Gemini API key configured"
-            currentFile = nil
-            lock.unlock()
+            lock.withLock {
+                lastError = "No Gemini API key configured"
+                currentFile = nil
+            }
             notifyStatus()
             return
         }
+
+        // Refresh latest available models if cache is empty
+        var discoveredModels = existingModels
+        if discoveredModels.isEmpty, let fetched = try? await GeminiClient.shared.fetchAvailableModels(apiKey: apiKey), !fetched.isEmpty {
+            discoveredModels = fetched
+            lock.withLock { cachedModels = fetched }
+        }
+
+        let chain = GeminiModelRanker.buildFallbackChain(preferred: configuredModel, discovered: discoveredModels)
+        let primaryModel = chain.first ?? GeminiConstants.defaultModel
+
+        lock.withLock {
+            currentFile = filename
+            currentModel = primaryModel
+        }
+
+        addEvent(kind: "found", name: filename, detail: "Extracting with \(primaryModel)", model: primaryModel)
+        notifyStatus()
 
         do {
             let readResult = PDFDocumentReader.read(from: targetPdf, wantWords: false)
             let (values, modelUsed) = try await GeminiClient.shared.extractFields(
                 pdfUrl: targetPdf,
                 text: readResult.text,
-                preferredModel: currentModelChoice,
-                fallbackChain: GeminiConstants.fallbackModels,
+                preferredModel: primaryModel,
+                fallbackChain: Array(chain.dropFirst()),
                 apiKey: apiKey
             )
 
@@ -225,38 +270,43 @@ public final class FolderWatcher: @unchecked Sendable {
             // Append to destination file
             try appendRow(row, to: URL(fileURLWithPath: excelPath))
 
-            lock.lock()
-            sessionProcessedCount += 1
-            currentFile = nil
-            currentModel = nil
-            seenFiles.removeValue(forKey: filename)
-            lock.unlock()
+            lock.withLock {
+                sessionProcessedCount += 1
+                currentFile = nil
+                currentModel = nil
+                seenFiles.removeValue(forKey: filename)
+            }
 
             addEvent(kind: "done", name: filename, detail: "\(docType) extracted successfully", model: modelUsed)
             onNotification?("Extraction Complete", "\(filename) saved to \(URL(fileURLWithPath: excelPath).lastPathComponent)")
             notifyStatus()
 
         } catch let err as GeminiError {
-            lock.lock()
-            currentFile = nil
-            currentModel = nil
-            lastError = err.localizedDescription
-            if case .rateLimited = err {
-                pausedUntil = Date().addingTimeInterval(60) // Pause for 60s
+            var isRateLimited = false
+            lock.withLock {
+                currentFile = nil
+                currentModel = nil
+                lastError = err.localizedDescription
+                if case .rateLimited = err {
+                    pausedUntil = Date().addingTimeInterval(60) // Pause for 60s
+                    isRateLimited = true
+                } else {
+                    failedFiles[filename] = WatchFailure(name: filename, error: err.localizedDescription)
+                }
+            }
+            if isRateLimited {
                 addEvent(kind: "pause", name: filename, detail: "Rate limit reached. Pausing for 60s.")
             } else {
-                failedFiles[filename] = WatchFailure(name: filename, error: err.localizedDescription)
                 addEvent(kind: "error", name: filename, detail: err.localizedDescription)
             }
-            lock.unlock()
             notifyStatus()
         } catch {
-            lock.lock()
-            currentFile = nil
-            currentModel = nil
-            failedFiles[filename] = WatchFailure(name: filename, error: error.localizedDescription)
-            lastError = error.localizedDescription
-            lock.unlock()
+            lock.withLock {
+                currentFile = nil
+                currentModel = nil
+                failedFiles[filename] = WatchFailure(name: filename, error: error.localizedDescription)
+                lastError = error.localizedDescription
+            }
             addEvent(kind: "error", name: filename, detail: error.localizedDescription)
             notifyStatus()
         }
@@ -288,7 +338,7 @@ public final class FolderWatcher: @unchecked Sendable {
 
     private func appendRow(_ row: ExtractedRow, to destination: URL) throws {
         // Read existing rows if any, append, and export
-        var allRows = [row]
+        let allRows = [row]
         if FileManager.default.fileExists(atPath: destination.path) {
             // If CSV, can simply append
             if destination.pathExtension.lowercased() == "csv" {

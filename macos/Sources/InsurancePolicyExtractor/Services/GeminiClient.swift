@@ -27,9 +27,17 @@ public enum GeminiError: LocalizedError {
 
     public var isRetryable: Bool {
         switch self {
-        case .rateLimited, .modelNotFound, .serverError:
+        case .rateLimited, .modelNotFound:
             return true
-        default:
+        case .serverError(let code, let msg):
+            // Never retry invalid API key / unauthorized across other models
+            if code == 401 || msg.localizedCaseInsensitiveContains("API_KEY_INVALID") || msg.localizedCaseInsensitiveContains("API key not valid") {
+                return false
+            }
+            return true
+        case .networkError:
+            return true
+        case .emptyApiKey, .invalidResponse:
             return false
         }
     }
@@ -107,24 +115,17 @@ public final class GeminiClient: @unchecked Sendable {
             }
 
             let dispName = (item["displayName"] as? String) ?? modelId
-            let isVision = true
-            let isRecommended = modelId.contains("flash")
 
             results.append(GeminiModelInfo(
                 name: modelId,
                 displayName: dispName,
-                isVision: isVision,
-                isRecommended: isRecommended
+                isVision: true,
+                isRecommended: false
             ))
         }
 
-        // Sort recommended first
-        results.sort { a, b in
-            if a.isRecommended != b.isRecommended { return a.isRecommended && !b.isRecommended }
-            return a.name > b.name
-        }
-
-        return results
+        // Filter to extraction-capable Gemini models and rank latest-first
+        return GeminiModelRanker.rank(results)
     }
 
     public func probeModel(_ model: String, apiKey: String) async -> Bool {
@@ -173,9 +174,16 @@ public final class GeminiClient: @unchecked Sendable {
     ) async throws -> (values: [String: String], modelUsed: String) {
         guard !apiKey.isEmpty else { throw GeminiError.emptyApiKey }
 
-        var modelsToTry = [preferredModel]
-        for m in fallbackChain where !modelsToTry.contains(m) {
+        var modelsToTry: [String] = []
+        let cleanPreferred = preferredModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanPreferred.isEmpty {
+            modelsToTry.append(cleanPreferred)
+        }
+        for m in fallbackChain where !m.isEmpty && !modelsToTry.contains(m) {
             modelsToTry.append(m)
+        }
+        if modelsToTry.isEmpty {
+            modelsToTry = GeminiConstants.fallbackModels
         }
 
         var lastError: Error?

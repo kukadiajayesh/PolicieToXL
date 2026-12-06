@@ -1,10 +1,26 @@
 import Foundation
 import SwiftUI
+import AppKit
 import Combine
+import UniformTypeIdentifiers
 
 @MainActor
 public final class AppState: ObservableObject {
     public static let shared = AppState()
+
+    // ── Navigation ──────────────────────────────────────────────────────────
+    @Published public var selectedTab: NavigationTab = .extract
+
+    // ── Preferences (persisted via UserDefaults) ────────────────────────────
+    @Published public var appearanceMode: AppearanceMode {
+        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "pdfxl.appearance") }
+    }
+    @Published public var defaultExportFormat: ExportFormat {
+        didSet { UserDefaults.standard.set(defaultExportFormat.rawValue, forKey: "pdfxl.exportFormat") }
+    }
+    @Published public var notificationsEnabled: Bool {
+        didSet { UserDefaults.standard.set(notificationsEnabled, forKey: "pdfxl.notificationsEnabled") }
+    }
 
     // ── Intake & Queue ──────────────────────────────────────────────────────
     @Published public var queue: [QueueItem] = []
@@ -16,7 +32,9 @@ public final class AppState: ObservableObject {
     @Published public var geminiState: GeminiConnectionState = .checking
     @Published public var geminiError: String = ""
     @Published public var geminiModels: [GeminiModelInfo] = []
-    @Published public var selectedModel: String = GeminiConstants.defaultModel
+    @Published public var selectedModel: String = ""
+    @Published public var usageVersion: Int = 0
+    private var hasAutoSelectedModel = false
 
     // ── Watcher ─────────────────────────────────────────────────────────────
     public let folderWatcher = FolderWatcher()
@@ -26,8 +44,7 @@ public final class AppState: ObservableObject {
     @Published public var inspectingRow: ExtractedRow? = nil
 
     // ── Toast notification ──────────────────────────────────────────────────
-    @Published public var toastMessage: String? = nil
-    @Published public var isToastError: Bool = false
+    @Published public var toast: ToastData? = nil
     private var toastWorkItem: DispatchWorkItem?
 
     // ── Worker concurrency ──────────────────────────────────────────────────
@@ -35,16 +52,32 @@ public final class AppState: ObservableObject {
     private var activeWorkers = 0
 
     public init() {
+        let savedAppearance = UserDefaults.standard.string(forKey: "pdfxl.appearance") ?? AppearanceMode.system.rawValue
+        self.appearanceMode = AppearanceMode(rawValue: savedAppearance) ?? .system
+
+        let savedFormat = UserDefaults.standard.string(forKey: "pdfxl.exportFormat") ?? ExportFormat.xlsx.rawValue
+        self.defaultExportFormat = ExportFormat(rawValue: savedFormat) ?? .xlsx
+
+        if UserDefaults.standard.object(forKey: "pdfxl.notificationsEnabled") == nil {
+            self.notificationsEnabled = true
+        } else {
+            self.notificationsEnabled = UserDefaults.standard.bool(forKey: "pdfxl.notificationsEnabled")
+        }
+
         self.watchStatus = folderWatcher.getStatus()
 
         folderWatcher.onStatusChanged = { [weak self] status in
             DispatchQueue.main.async {
                 self?.watchStatus = status
+                self?.usageVersion += 1
             }
         }
 
-        folderWatcher.onNotification = { title, body in
-            NotificationHelper.shared.post(title: title, body: body)
+        folderWatcher.onNotification = { [weak self] title, body in
+            DispatchQueue.main.async {
+                guard self?.notificationsEnabled ?? true else { return }
+                NotificationHelper.shared.post(title: title, body: body)
+            }
         }
 
         NotificationHelper.shared.requestAuthorization()
@@ -53,16 +86,35 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func flashToast(_ message: String, isError: Bool = false) {
+    // ── Toast helpers ───────────────────────────────────────────────────────
+    public func flashToast(
+        _ message: String,
+        style: ToastStyle = .success,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) {
         toastWorkItem?.cancel()
-        toastMessage = message
-        isToastError = isError
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            toast = ToastData(message: message, style: style, actionTitle: actionTitle, action: action)
+        }
 
         let item = DispatchWorkItem { [weak self] in
-            self?.toastMessage = nil
+            self?.dismissToast()
         }
         toastWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (action != nil ? 6.0 : 4.0), execute: item)
+    }
+
+    public func flashToast(_ message: String, isError: Bool) {
+        flashToast(message, style: isError ? .error : .success)
+    }
+
+    public func dismissToast() {
+        toastWorkItem?.cancel()
+        toastWorkItem = nil
+        withAnimation(.easeOut(duration: 0.2)) {
+            toast = nil
+        }
     }
 
     // ── Gemini status check ─────────────────────────────────────────────────
@@ -81,8 +133,10 @@ public final class AppState: ObservableObject {
             geminiState = .ok
             geminiError = ""
             geminiModels = status.models
-            if !status.models.contains(where: { $0.name == selectedModel }) {
-                selectedModel = status.models.first(where: \.isRecommended)?.name ?? status.models.first?.name ?? GeminiConstants.defaultModel
+            let isSelectedAvailable = !selectedModel.isEmpty && status.models.contains(where: { $0.name == selectedModel })
+            if !hasAutoSelectedModel || !isSelectedAvailable {
+                selectedModel = status.models.first?.name ?? GeminiConstants.defaultModel
+                hasAutoSelectedModel = true
             }
         } else {
             geminiState = .error
@@ -91,8 +145,30 @@ public final class AppState: ObservableObject {
     }
 
     // ── Adding files to intake ──────────────────────────────────────────────
+    public func openPdfPicker() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK {
+            selectedTab = .extract
+            addUrls(panel.urls)
+        }
+    }
+
+    public func openFolderPicker() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            selectedTab = .extract
+            addUrls([url])
+        }
+    }
+
     public func addUrls(_ urls: [URL]) {
-        var addedAny = false
+        var addedCount = 0
         for url in urls {
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) {
@@ -101,19 +177,21 @@ public final class AppState: ObservableObject {
                     for file in files where file.pathExtension.lowercased() == "pdf" {
                         if !queue.contains(where: { $0.url == file }) {
                             queue.append(QueueItem(url: file))
-                            addedAny = true
+                            addedCount += 1
                         }
                     }
                 } else if url.pathExtension.lowercased() == "pdf" {
                     if !queue.contains(where: { $0.url == url }) {
                         queue.append(QueueItem(url: url))
-                        addedAny = true
+                        addedCount += 1
                     }
                 }
             }
         }
-        if addedAny {
+        if addedCount > 0 {
             drainQueue()
+        } else if !urls.isEmpty {
+            flashToast("No new PDF files found to add", style: .info)
         }
     }
 
@@ -150,11 +228,13 @@ public final class AppState: ObservableObject {
 
         do {
             let readResult = PDFDocumentReader.read(from: item.url, wantWords: true)
+            let chain = GeminiModelRanker.buildFallbackChain(preferred: selectedModel, discovered: geminiModels)
+            let primaryModel = chain.first ?? GeminiConstants.defaultModel
             let (values, modelUsed) = try await GeminiClient.shared.extractFields(
                 pdfUrl: item.url,
                 text: readResult.text,
-                preferredModel: selectedModel,
-                fallbackChain: GeminiConstants.fallbackModels,
+                preferredModel: primaryModel,
+                fallbackChain: Array(chain.dropFirst()),
                 apiKey: apiKey
             )
 
@@ -179,6 +259,7 @@ public final class AppState: ObservableObject {
             }
 
             rows.insert(row, at: 0)
+            usageVersion += 1
 
             // Auto-switch tab if there are fitness rows and no insurance rows
             if docType == DocumentFields.vehicleFitness && !rows.contains(where: { $0.documentType == DocumentFields.insurance }) {
@@ -211,6 +292,10 @@ public final class AppState: ObservableObject {
         drainQueue()
     }
 
+    public func removeQueueItem(_ item: QueueItem) {
+        queue.removeAll { $0.id == item.id }
+    }
+
     public func clearDone() {
         queue.removeAll { $0.status == .done }
     }
@@ -218,6 +303,7 @@ public final class AppState: ObservableObject {
     public func clearAll() {
         queue.removeAll()
         rows.removeAll()
+        inspectingRow = nil
     }
 
     // ── Results grid actions ────────────────────────────────────────────────
@@ -229,16 +315,91 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func deleteRows(ids: Set<ExtractedRow.ID>) {
+        guard !ids.isEmpty else { return }
+        rows.removeAll { ids.contains($0.id) }
+        queue.removeAll { item in
+            guard let rId = item.extractedRow?.id else { return false }
+            return ids.contains(rId)
+        }
+        if let current = inspectingRow, ids.contains(current.id) {
+            inspectingRow = nil
+        }
+        flashToast("Deleted \(ids.count) row\(ids.count == 1 ? "" : "s")", style: .info)
+    }
+
     public func updateValue(rowId: UUID, field: String, value: String) {
         if let idx = rows.firstIndex(where: { $0.id == rowId }) {
             rows[idx].values[field] = value
+            if inspectingRow?.id == rowId {
+                inspectingRow = rows[idx]
+            }
+        }
+    }
+
+    public func updateDocumentType(rowId: UUID, docType: String) {
+        if let idx = rows.firstIndex(where: { $0.id == rowId }) {
+            rows[idx].documentType = docType
+            rows[idx].values[DocumentFields.documentType] = docType
+            if inspectingRow?.id == rowId {
+                inspectingRow = rows[idx]
+            }
         }
     }
 
     public func copyAsCsv() {
         let cols = DocumentFields.columns(for: activeDocType)
         let filtered = rows.filter { $0.documentType == activeDocType }
+        guard !filtered.isEmpty else { return }
         ExcelExportService.copyCsvToClipboard(rows: filtered, columns: cols)
-        flashToast("Copied \(filtered.count) rows as CSV")
+        flashToast("Copied \(filtered.count) row\(filtered.count == 1 ? "" : "s") as CSV", style: .success)
+    }
+
+    public func copyRowsAsCsv(ids: Set<ExtractedRow.ID>) {
+        let selected = rows.filter { ids.contains($0.id) }
+        guard !selected.isEmpty else { return }
+        let docType = selected.first?.documentType ?? activeDocType
+        let cols = DocumentFields.columns(for: docType)
+        ExcelExportService.copyCsvToClipboard(rows: selected, columns: cols)
+        flashToast("Copied \(selected.count) selected row\(selected.count == 1 ? "" : "s") as CSV", style: .success)
+    }
+
+    public func exportAllRows() {
+        guard !rows.isEmpty else { return }
+        let panel = NSSavePanel()
+        var types: [UTType] = []
+        if let xlsxType = UTType(filenameExtension: "xlsx") {
+            if defaultExportFormat == .xlsx {
+                types = [xlsxType, .commaSeparatedText]
+            } else {
+                types = [.commaSeparatedText, xlsxType]
+            }
+        } else {
+            types = [.commaSeparatedText]
+        }
+        panel.allowedContentTypes = types
+        panel.nameFieldStringValue = defaultExportFormat.defaultFilename
+        panel.canCreateDirectories = true
+
+        panel.begin { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            do {
+                try ExcelExportService.export(
+                    rows: self.rows,
+                    to: url,
+                    customColumns: self.watchStatus.settings.columnOrder
+                )
+                self.flashToast(
+                    "Saved \(url.lastPathComponent)",
+                    style: .success,
+                    actionTitle: "Reveal in Finder",
+                    action: {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                )
+            } catch {
+                self.flashToast("Export failed: \(error.localizedDescription)", style: .error)
+            }
+        }
     }
 }

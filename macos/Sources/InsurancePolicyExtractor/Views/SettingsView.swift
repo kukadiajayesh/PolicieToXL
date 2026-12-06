@@ -1,7 +1,9 @@
 import SwiftUI
+import AppKit
 
 public struct SettingsView: View {
     @ObservedObject var appState: AppState
+    public let isStandaloneWindow: Bool
 
     @State private var inputKey: String = ""
     @State private var isKeyVisible = false
@@ -10,46 +12,68 @@ public struct SettingsView: View {
     @State private var validationMessage: String? = nil
     @State private var isValidationError = false
 
+    public init(appState: AppState, isStandaloneWindow: Bool = false) {
+        self.appState = appState
+        self.isStandaloneWindow = isStandaloneWindow
+    }
+
     public var body: some View {
         Form {
-            Section("Gemini API Key") {
-                VStack(alignment: .leading, spacing: 8) {
+            // MARK: - Gemini API Key
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
                     if keyInfo.isSet {
-                        HStack {
-                            Text("Active Key:")
-                                .foregroundColor(.secondary)
-                            Text(keyInfo.masked)
-                                .font(.system(.body, design: .monospaced))
+                        HStack(spacing: 10) {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(.green)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Active API Key")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                Text(keyInfo.masked)
+                                    .font(.system(.callout, design: .monospaced))
+                            }
+
                             Spacer()
-                            Text(keyInfo.source.rawValue.uppercased())
-                                .font(.caption2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.15))
-                                .foregroundColor(.accentColor)
-                                .cornerRadius(4)
+
+                            StatusPill(keyInfo.source.rawValue.uppercased(), color: .accentColor)
                         }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.green.opacity(0.08))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.green.opacity(0.22), lineWidth: 1)
+                        )
                     }
 
-                    HStack {
+                    HStack(spacing: 8) {
                         if isKeyVisible {
                             TextField("Enter Gemini API Key (AIzaSy…)", text: $inputKey)
                                 .textFieldStyle(.roundedBorder)
+                                .onSubmit { saveKey() }
                         } else {
                             SecureField("Enter Gemini API Key (AIzaSy…)", text: $inputKey)
                                 .textFieldStyle(.roundedBorder)
+                                .onSubmit { saveKey() }
                         }
 
                         Button(action: { isKeyVisible.toggle() }) {
                             Image(systemName: isKeyVisible ? "eye.slash" : "eye")
+                                .foregroundColor(.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
+                        .help(isKeyVisible ? "Hide key" : "Show key")
                     }
 
                     HStack(spacing: 10) {
                         Button("Validate & Save to Keychain") {
                             saveKey()
                         }
+                        .buttonStyle(.borderedProminent)
                         .disabled(inputKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isValidating)
 
                         if keyInfo.isSet && keyInfo.source != .env {
@@ -57,6 +81,7 @@ public struct SettingsView: View {
                                 KeychainService.shared.deleteApiKey()
                                 keyInfo = KeychainService.shared.getApiKeyInfo()
                                 inputKey = ""
+                                validationMessage = nil
                                 Task { await appState.checkGemini() }
                             }
                         }
@@ -65,52 +90,121 @@ public struct SettingsView: View {
                             ProgressView()
                                 .controlSize(.small)
                         }
-                    }
-
-                    if let msg = validationMessage {
-                        Text(msg)
-                            .font(.caption)
-                            .foregroundColor(isValidationError ? .red : .green)
-                    }
-                }
-            }
-
-            Section("Extraction Model") {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Default Model", selection: $appState.selectedModel) {
-                        ForEach(appState.geminiModels) { m in
-                            Text(m.displayName + (m.isRecommended ? " (Recommended)" : "")).tag(m.name)
-                        }
-                    }
-
-                    HStack {
-                        Button("Refresh Available Models") {
-                            Task {
-                                await appState.checkGemini()
-                            }
-                        }
-                        .disabled(appState.geminiState == .noKey || appState.geminiState == .checking)
 
                         Spacer()
 
-                        if appState.geminiState == .checking {
-                            ProgressView()
-                                .controlSize(.small)
+                        Link(destination: URL(string: "https://aistudio.google.com/apikey")!) {
+                            Label("Get API Key", systemImage: "arrow.up.right.square")
+                                .font(.caption)
+                        }
+                    }
+
+                    if let msg = validationMessage {
+                        HStack(spacing: 6) {
+                            Image(systemName: isValidationError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                                .foregroundColor(isValidationError ? .red : .green)
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundColor(isValidationError ? .red : .green)
                         }
                     }
                 }
+                .padding(.vertical, 4)
+            } header: {
+                Text("Gemini API Key")
+            } footer: {
+                Text("Stored securely in your macOS Keychain. You can also set GEMINI_API_KEY in your environment.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
 
-            Section("About") {
-                LabeledContent("App", value: "Insurance Policy Extractor")
-                LabeledContent("Target", value: "Native macOS (SwiftUI)")
+            // MARK: - Extraction Model
+            Section {
+                Picker("Default Model", selection: $appState.selectedModel) {
+                    if appState.geminiModels.isEmpty {
+                        Text(appState.selectedModel.isEmpty ? "Auto (Latest Available)" : appState.selectedModel)
+                            .tag(appState.selectedModel)
+                    } else {
+                        ForEach(appState.geminiModels) { m in
+                            Text(m.displayName + (m.isRecommended ? " (Latest)" : "")).tag(m.name)
+                        }
+                    }
+                }
+
+                HStack {
+                    Button("Refresh Available Models") {
+                        Task {
+                            await appState.checkGemini()
+                        }
+                    }
+                    .disabled(appState.geminiState == .noKey || appState.geminiState == .checking)
+
+                    Spacer()
+
+                    if appState.geminiState == .checking {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else if !appState.geminiModels.isEmpty {
+                        Text("\(appState.geminiModels.count) models available")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            } header: {
+                Text("Extraction Model")
+            } footer: {
+                Text("Automatically picks the latest available Gemini model first and falls back to the next model if unavailable or rate-limited.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+
+            // MARK: - General Preferences
+            Section("General") {
+                Picker("Appearance", selection: $appState.appearanceMode) {
+                    ForEach(AppearanceMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Picker("Default Export Format", selection: $appState.defaultExportFormat) {
+                    ForEach(ExportFormat.allCases) { format in
+                        Text(format.title).tag(format)
+                    }
+                }
+
+                Toggle("Desktop Notifications for Folder Watcher", isOn: $appState.notificationsEnabled)
+            }
+
+            // MARK: - About & Storage
+            Section("About & Storage") {
+                LabeledContent("Application", value: "Insurance Policy Extractor")
+                LabeledContent("Platform", value: "Native macOS (SwiftUI)")
                 LabeledContent("Keychain Service", value: "com.insurancepolicyextractor.gemini-api-key")
-                LabeledContent("Config Path", value: AppPaths.configFile.path)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Config Directory")
+                        Text(AppPaths.configFile.deletingLastPathComponent().path)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button("Reveal in Finder") {
+                        let dir = AppPaths.configFile.deletingLastPathComponent()
+                        NSWorkspace.shared.open(dir)
+                    }
+                    .controlSize(.small)
+                }
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 480, minHeight: 380)
-        .padding()
+        .frame(
+            minWidth: isStandaloneWindow ? 540 : 480,
+            minHeight: isStandaloneWindow ? 500 : 400
+        )
         .onAppear {
             keyInfo = KeychainService.shared.getApiKeyInfo()
         }
@@ -132,7 +226,7 @@ public struct SettingsView: View {
                 KeychainService.shared.saveApiKey(clean)
                 keyInfo = KeychainService.shared.getApiKeyInfo()
                 inputKey = ""
-                validationMessage = "Key verified and saved securely to macOS Keychain!"
+                validationMessage = "Key verified and saved securely to macOS Keychain."
                 isValidationError = false
                 await appState.checkGemini()
             } else {

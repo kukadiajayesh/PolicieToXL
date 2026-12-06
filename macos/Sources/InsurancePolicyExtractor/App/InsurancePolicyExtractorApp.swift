@@ -12,6 +12,7 @@ public struct InsurancePolicyExtractorApp: App {
         // Main Application Window
         WindowGroup {
             MainWindow(appState: appState)
+                .preferredColorScheme(appState.appearanceMode.colorScheme)
                 .onAppear {
                     appDelegate.appState = appState
                 }
@@ -21,44 +22,82 @@ public struct InsurancePolicyExtractorApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open PDFs…") {
-                    let panel = NSOpenPanel()
-                    panel.allowedContentTypes = [.pdf]
-                    panel.allowsMultipleSelection = true
-                    if panel.runModal() == .OK {
-                        appState.addUrls(panel.urls)
-                    }
+                    appState.openPdfPicker()
                 }
                 .keyboardShortcut("o", modifiers: .command)
+
+                Button("Open Folder…") {
+                    appState.openFolderPicker()
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("Export Results…") {
+                    appState.exportAllRows()
+                }
+                .keyboardShortcut("e", modifiers: .command)
+                .disabled(appState.rows.isEmpty)
+            }
+
+            CommandMenu("Navigate") {
+                Button("Extract") { appState.selectedTab = .extract }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button("Folder Watcher") { appState.selectedTab = .watcher }
+                    .keyboardShortcut("2", modifiers: .command)
+                Button("History") { appState.selectedTab = .history }
+                    .keyboardShortcut("3", modifiers: .command)
+                Button("Usage") { appState.selectedTab = .usage }
+                    .keyboardShortcut("4", modifiers: .command)
+                Button("Settings") { appState.selectedTab = .settings }
+                    .keyboardShortcut("5", modifiers: .command)
+
+                Divider()
+
+                Button("Refresh Gemini Connection") {
+                    Task { await appState.checkGemini() }
+                }
+                .keyboardShortcut("r", modifiers: .command)
             }
         }
 
-        // Settings Window (⌘,)
+        // Native Settings Window (⌘,)
         Settings {
-            SettingsView(appState: appState)
+            SettingsView(appState: appState, isStandaloneWindow: true)
+                .preferredColorScheme(appState.appearanceMode.colorScheme)
         }
 
         // Menu Bar Item (Tray)
-        MenuBarExtra("Insurance Policy Extractor", systemImage: appState.watchStatus.isRunning ? "bolt.horizontal.circle.fill" : "doc.text") {
-            Text("Insurance Policy Extractor")
-                .font(.headline)
+        MenuBarExtra(
+            "Insurance Policy Extractor",
+            systemImage: appState.watchStatus.isRunning ? "bolt.horizontal.circle.fill" : "doc.text.viewfinder"
+        ) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Insurance Policy Extractor")
+                    .font(.headline)
+                Text(menuBarSummary)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
 
             Divider()
-
-            HStack {
-                Text("Folder Watcher:")
-                Text(appState.watchStatus.isRunning ? "Active" : "Stopped")
-                    .fontWeight(.bold)
-                    .foregroundColor(appState.watchStatus.isRunning ? .green : .secondary)
-            }
 
             if let current = appState.watchStatus.currentFile {
                 Text("Processing: \(current)")
                     .font(.caption)
             }
 
-            Divider()
+            if appState.watchStatus.pausedFor > 0 {
+                Text("Rate limit pause: \(appState.watchStatus.pausedFor)s remaining")
+                    .font(.caption)
+            }
 
-            Button(appState.watchStatus.isRunning ? "Stop Watching" : "Start Watching") {
+            if !appState.watchStatus.failures.isEmpty {
+                Text("\(appState.watchStatus.failures.count) failed file(s)")
+                    .font(.caption)
+            }
+
+            Button(appState.watchStatus.isRunning ? "Stop Folder Watcher" : "Start Folder Watcher") {
                 appState.folderWatcher.configure(enabled: !appState.watchStatus.isRunning)
             }
             .disabled(appState.watchStatus.settings.folder.isEmpty)
@@ -70,13 +109,18 @@ public struct InsurancePolicyExtractorApp: App {
                 }
             }
 
+            if !appState.watchStatus.settings.excel.isEmpty,
+               FileManager.default.fileExists(atPath: appState.watchStatus.settings.excel) {
+                Button("Open Destination Workbook") {
+                    let url = URL(fileURLWithPath: appState.watchStatus.settings.excel)
+                    NSWorkspace.shared.open(url)
+                }
+            }
+
             Divider()
 
-            Button("Bring Window to Front") {
-                NSApp.activate(ignoringOtherApps: true)
-                for window in NSApp.windows where window.canBecomeMain {
-                    window.makeKeyAndOrderFront(nil)
-                }
+            Button("Open Main Window") {
+                bringMainWindowToFront()
             }
 
             Divider()
@@ -87,10 +131,29 @@ public struct InsurancePolicyExtractorApp: App {
             .keyboardShortcut("q", modifiers: .command)
         }
     }
+
+    private var menuBarSummary: String {
+        if appState.watchStatus.isRunning {
+            return "Watcher Active • \(appState.watchStatus.processedSession) processed"
+        }
+        return "Watcher Stopped • \(appState.rows.count) in session"
+    }
+
+    private func bringMainWindowToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let mainWindow = NSApp.windows.first(where: { $0.canBecomeMain }) {
+            mainWindow.makeKeyAndOrderFront(nil)
+        }
+    }
 }
 
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     public weak var appState: AppState?
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         // Keep running in menu bar if folder watcher is active
