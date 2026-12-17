@@ -256,7 +256,7 @@ public struct SettingsView: View {
 
     private func saveKey() {
         let clean = inputKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+        guard !clean.isEmpty, !isValidating else { return }
 
         isValidating = true
         validationMessage = "Testing key with Gemini API…"
@@ -267,7 +267,11 @@ public struct SettingsView: View {
             isValidating = false
 
             if status.ok {
-                KeychainService.shared.saveApiKey(clean)
+                guard KeychainService.shared.saveApiKey(clean) else {
+                    validationMessage = "The key works, but it could not be saved to the macOS Keychain."
+                    isValidationError = true
+                    return
+                }
                 keyInfo = KeychainService.shared.getApiKeyInfo()
                 inputKey = ""
                 validationMessage = "Key verified and saved securely to macOS Keychain."

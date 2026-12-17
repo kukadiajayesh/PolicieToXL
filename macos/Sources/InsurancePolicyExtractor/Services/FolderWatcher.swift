@@ -77,6 +77,8 @@ public final class FolderWatcher: @unchecked Sendable {
         } else {
             stop()
         }
+        // start()/stop() only notify on a state change; settings may have changed regardless.
+        notifyStatus()
     }
 
     public func start() {
@@ -153,9 +155,14 @@ public final class FolderWatcher: @unchecked Sendable {
             do {
                 try await pollFolder()
             } catch {
-                lock.withLock {
-                    lastError = error.localizedDescription
+                // Surface it (e.g. an unreadable workbook): without this the watcher stalls silently.
+                let message = error.localizedDescription
+                let isNew = lock.withLock { () -> Bool in
+                    defer { lastError = message }
+                    return lastError != message
                 }
+                if isNew { addEvent(kind: "error", name: "Watcher", detail: message) }
+                notifyStatus()
             }
 
             try? await Task.sleep(nanoseconds: 5 * 1_000_000_000) // 5 seconds
@@ -178,9 +185,12 @@ public final class FolderWatcher: @unchecked Sendable {
         let folderUrl = URL(fileURLWithPath: folderPath)
         let contents = (try? FileManager.default.contentsOfDirectory(at: folderUrl, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? []
         let pdfUrls = contents.filter { $0.pathExtension.lowercased() == "pdf" }
+        // Nothing to look at: don't unpack the workbook every 5 seconds for no reason.
+        guard !pdfUrls.isEmpty else { return }
 
         // Determine processed files from existing destination workbook or memory
-        let processedNames = getProcessedNames(excelPath: excelPath)
+        // Throws if the workbook can't be read, so nothing is extracted (and nothing overwritten).
+        let processedNames = try getProcessedNames(excelPath: excelPath)
 
         let now = Date()
         var candidate: URL?
@@ -199,14 +209,12 @@ public final class FolderWatcher: @unchecked Sendable {
             let mtime = (attrs?[.modificationDate] as? Date) ?? now
 
             let isReady = lock.withLock { () -> Bool in
-                if let prev = seenFiles[filename] {
-                    // If unchanged for > 3 seconds, it is settled and ready
-                    if prev.size == size && prev.mtime == mtime && now.timeIntervalSince(prev.firstSeen) >= 3.0 {
-                        return true
-                    }
-                } else {
-                    seenFiles[filename] = (size: size, mtime: mtime, firstSeen: now)
+                if let prev = seenFiles[filename], prev.size == size, prev.mtime == mtime {
+                    // Unchanged for >= 3 seconds: the copy has settled and the file is ready.
+                    return now.timeIntervalSince(prev.firstSeen) >= 3.0
                 }
+                // New, or still changing (e.g. mid-copy): restart the settle timer.
+                seenFiles[filename] = (size: size, mtime: mtime, firstSeen: now)
                 return false
             }
 
@@ -267,6 +275,13 @@ public final class FolderWatcher: @unchecked Sendable {
                 modelUsed: modelUsed
             )
 
+            // The user may have turned the watcher off while Gemini was working.
+            let stillRunning = lock.withLock { isRunning }
+            guard stillRunning, !Task.isCancelled else {
+                lock.withLock { seenFiles.removeValue(forKey: filename) }
+                return
+            }
+
             // Append to destination file
             try appendRow(row, to: URL(fileURLWithPath: excelPath))
 
@@ -281,6 +296,14 @@ public final class FolderWatcher: @unchecked Sendable {
             onNotification?("Extraction Complete", "\(filename) saved to \(URL(fileURLWithPath: excelPath).lastPathComponent)")
             notifyStatus()
 
+        } catch where Task.isCancelled || !lock.withLock({ isRunning }) {
+            // Stopped mid-request: not the file's fault, so don't mark it failed.
+            lock.withLock {
+                currentFile = nil
+                currentModel = nil
+                seenFiles.removeValue(forKey: filename)
+            }
+            notifyStatus()
         } catch let err as GeminiError {
             var isRateLimited = false
             lock.withLock {
@@ -312,9 +335,16 @@ public final class FolderWatcher: @unchecked Sendable {
         }
     }
 
-    private func getProcessedNames(excelPath: String) -> Set<String> {
+    /// Source files already recorded in the destination; the destination itself is the record,
+    /// so deleting a row there makes the watcher extract that PDF again.
+    private func getProcessedNames(excelPath: String) throws -> Set<String> {
         var names = Set<String>()
         guard !excelPath.isEmpty, FileManager.default.fileExists(atPath: excelPath) else { return names }
+
+        if !excelPath.lowercased().hasSuffix(".csv") {
+            let rows = try ExcelExportService.readXlsxRows(from: URL(fileURLWithPath: excelPath))
+            return Set(rows.map(\.sourceFile).filter { !$0.isEmpty })
+        }
 
         // If CSV, read Source File column
         if excelPath.lowercased().hasSuffix(".csv") {
@@ -338,7 +368,7 @@ public final class FolderWatcher: @unchecked Sendable {
 
     private func appendRow(_ row: ExtractedRow, to destination: URL) throws {
         // Read existing rows if any, append, and export
-        let allRows = [row]
+        var allRows = [row]
         if FileManager.default.fileExists(atPath: destination.path) {
             // If CSV, can simply append
             if destination.pathExtension.lowercased() == "csv" {
@@ -355,7 +385,10 @@ public final class FolderWatcher: @unchecked Sendable {
             }
         }
 
-        // Full workbook write
+        // Full workbook write: keep what is already there, never replace it with one row.
+        if destination.pathExtension.lowercased() != "csv" {
+            allRows = try ExcelExportService.readXlsxRows(from: destination) + [row]
+        }
         try ExcelExportService.export(rows: allRows, to: destination, customColumns: settings.columnOrder)
     }
 

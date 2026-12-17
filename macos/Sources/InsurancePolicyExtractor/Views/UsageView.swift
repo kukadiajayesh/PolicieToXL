@@ -202,7 +202,7 @@ public struct UsageView: View {
             refresh()
         }
         .onReceive(timer) { _ in
-            updateCountdown()
+            refresh() // also lets the per-minute request rate decay back to zero
         }
     }
 

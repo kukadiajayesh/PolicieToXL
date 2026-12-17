@@ -155,6 +155,11 @@ public partial class App : Application
             // Startup failed: nothing to keep running.
             MessageBox.Show($"Insurance Policy Extractor could not start:\n\n{e.Exception.Message}\n\nDetails: {CrashFile}",
                 TrayIcon.AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+            // Remove the notification-area icon now, or it lingers until hovered.
+            _tray?.Dispose();
+            _tray = null;
+            _instance?.Dispose();
+            _instance = null;
             Shutdown(1);
         }
         else

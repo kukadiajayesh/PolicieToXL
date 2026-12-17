@@ -10,17 +10,20 @@ public final class PDFViewerController: ObservableObject {
 
     public init() {}
 
+    /// Publishes only values that changed, so a sync never invalidates the view for nothing.
     public func syncState() {
         guard let pdfView, let doc = pdfView.document else {
-            currentPage = 1
-            pageCount = 0
+            if currentPage != 1 { currentPage = 1 }
+            if pageCount != 0 { pageCount = 0 }
             return
         }
-        pageCount = doc.pageCount
+        if pageCount != doc.pageCount { pageCount = doc.pageCount }
         if let page = pdfView.currentPage {
-            currentPage = doc.index(for: page) + 1
+            let index = doc.index(for: page) + 1
+            if currentPage != index { currentPage = index }
         }
-        scalePercent = Int((pdfView.scaleFactor * 100).rounded())
+        let scale = Int((pdfView.scaleFactor * 100).rounded())
+        if scalePercent != scale { scalePercent = scale }
     }
 
     public func zoomIn() {
@@ -89,12 +92,20 @@ public struct PDFKitRepresentable: NSViewRepresentable {
     public func updateNSView(_ pdfView: PDFView, context: Context) {
         controller.pdfView = pdfView
 
-        if pdfView.document?.documentURL != url {
+        let coordinator = context.coordinator
+        let documentChanged = pdfView.document?.documentURL != url
+        if documentChanged {
             pdfView.document = PDFDocument(url: url)
             pdfView.autoScales = true
-            DispatchQueue.main.async {
-                controller.syncState()
-            }
+        }
+
+        // updateNSView runs on every SwiftUI update (typing in a field, page/zoom changes).
+        // Only touch highlights and scroll position when the document or highlighted field
+        // actually changed; otherwise the user could never scroll away from the highlight.
+        guard documentChanged || coordinator.appliedLocation != highlightLocation else { return }
+        coordinator.appliedLocation = highlightLocation
+        defer {
+            DispatchQueue.main.async { [controller] in controller.syncState() }
         }
 
         guard let doc = pdfView.document else { return }
@@ -136,16 +147,14 @@ public struct PDFKitRepresentable: NSViewRepresentable {
                 let paddedRect = rect.insetBy(dx: -40, dy: -60)
                 pdfView.go(to: paddedRect, on: page)
             }
-
-            DispatchQueue.main.async {
-                controller.syncState()
-            }
         }
     }
 
     public final class Coordinator: NSObject {
         private let controller: PDFViewerController
         private var observers: [NSObjectProtocol] = []
+        /// The highlight last drawn, so updates that don't change it leave the view alone.
+        var appliedLocation: FieldLocation?
 
         init(controller: PDFViewerController) {
             self.controller = controller

@@ -217,25 +217,7 @@ public struct IntakeView: View {
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
-        var urls: [URL] = []
-        let group = DispatchGroup()
-
-        for provider in providers {
-            group.enter()
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                defer { group.leave() }
-                if let data = item as? Data, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                    urls.append(url)
-                } else if let url = item as? URL {
-                    urls.append(url)
-                }
-            }
-        }
-
-        group.notify(queue: .main) {
-            appState.addUrls(urls)
-        }
-        return true
+        FileDrop.loadURLs(from: providers) { appState.addUrls($0) }
     }
 }
 

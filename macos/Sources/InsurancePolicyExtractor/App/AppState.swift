@@ -245,7 +245,11 @@ public final class AppState: ObservableObject {
         }
 
         do {
-            let readResult = PDFDocumentReader.read(from: item.url, wantWords: true)
+            // Parse off the main actor: large PDFs would otherwise freeze the window.
+            let url = item.url
+            let readResult = await Task.detached(priority: .userInitiated) {
+                PDFDocumentReader.read(from: url, wantWords: true)
+            }.value
             let chain = GeminiModelRanker.buildFallbackChain(preferred: selectedModel, discovered: geminiModels)
             let primaryModel = chain.first ?? GeminiConstants.defaultModel
             let (values, modelUsed) = try await GeminiClient.shared.extractFields(
@@ -271,13 +275,14 @@ public final class AppState: ObservableObject {
                 modelUsed: modelUsed
             )
 
-            if let idx = queue.firstIndex(where: { $0.id == item.id }) {
-                queue[idx].status = .done
-                queue[idx].extractedRow = row
-            }
+            usageVersion += 1 // the Gemini call happened either way
+            // The item may have been removed (Clear All / remove) while Gemini was working;
+            // don't bring a cleared row back.
+            guard let idx = queue.firstIndex(where: { $0.id == item.id }) else { return }
+            queue[idx].status = .done
+            queue[idx].extractedRow = row
 
             rows.insert(row, at: 0)
-            usageVersion += 1
 
             // Auto-switch tab if there are fitness rows and no insurance rows
             if docType == DocumentFields.vehicleFitness && !rows.contains(where: { $0.documentType == DocumentFields.insurance }) {
@@ -365,9 +370,10 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func copyAsCsv() {
+    /// Copies `visibleRows` (the grid's filtered, sorted rows) or, if nil, every row of the active type.
+    public func copyAsCsv(visibleRows: [ExtractedRow]? = nil) {
         let cols = DocumentFields.columns(for: activeDocType)
-        let filtered = rows.filter { $0.documentType == activeDocType }
+        let filtered = visibleRows ?? rows.filter { $0.documentType == activeDocType }
         guard !filtered.isEmpty else { return }
         ExcelExportService.copyCsvToClipboard(rows: filtered, columns: cols)
         flashToast("Copied \(filtered.count) row\(filtered.count == 1 ? "" : "s") as CSV", style: .success)

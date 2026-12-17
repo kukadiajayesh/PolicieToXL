@@ -134,7 +134,6 @@ public struct MainWindow: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: 195)
-                .id(appState.usageVersion)
                 .help("Select Gemini model (latest available is used first)")
             }
 

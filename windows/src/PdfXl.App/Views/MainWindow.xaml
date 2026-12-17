@@ -137,11 +137,11 @@
         </Border>
         <app:Glyph DockPanel.Dock="Left" Kind="search" Size="14" Foreground="{DynamicResource Muted}" Margin="0,0,8,0" />
         <Grid VerticalAlignment="Center">
-          <TextBlock VerticalAlignment="Center" Text="Search files, vehicle no., history" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"
+          <TextBlock VerticalAlignment="Center" Text="Search results: file, vehicle no., name" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"
                      TextTrimming="CharacterEllipsis"
                      Visibility="{Binding SearchText, Converter={StaticResource HasValueVis}, ConverterParameter=invert}" />
           <TextBox x:Name="SearchBox" MinHeight="0" VerticalAlignment="Center" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                   AutomationProperties.Name="Search files, vehicle numbers and history"
+                   AutomationProperties.Name="Search extracted results"
                    Background="Transparent" BorderThickness="0" Padding="0" Foreground="{DynamicResource Text}"
                    CaretBrush="{DynamicResource Text}" VerticalContentAlignment="Center" KeyDown="OnSearchKey">
             <TextBox.Template>
@@ -469,10 +469,11 @@
                     </StackPanel>
                   </Button>
                   <Border Width="1" Height="20" Background="{DynamicResource Line}" Margin="4,0,8,0" />
-                  <Button Style="{StaticResource BtnGhost}" Command="{Binding StartNewTaskCommand}" IsEnabled="{Binding CanStartNewTask}">
+                  <Button Style="{StaticResource BtnGhost}" Command="{Binding StartNewTaskCommand}" IsEnabled="{Binding CanStartNewTask}"
+                          ToolTip="Clear the queue and the results table and start a fresh task">
                     <StackPanel Orientation="Horizontal">
                       <app:Glyph Kind="trash" Size="13" Margin="0,0,6,0" />
-                      <TextBlock Text="Clear queue" />
+                      <TextBlock Text="Clear all" />
                     </StackPanel>
                   </Button>
                 </StackPanel>
@@ -565,7 +566,8 @@
                     Visibility="{Binding HasQueue, Converter={StaticResource BoolVis}}">
               <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Clear queue"
+                  <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="Clear all"
+                          ToolTip="Clear the queue and the results table and start a fresh task"
                           Command="{Binding StartNewTaskCommand}" IsEnabled="{Binding CanStartNewTask}" />
                   <TextBlock Text="Queue" FontWeight="SemiBold" VerticalAlignment="Center" />
                   <TextBlock Text="{Binding Queue.Count, StringFormat='{}{0} files'}" Style="{StaticResource MutedText}"
@@ -879,6 +881,7 @@
               <TextBlock DockPanel.Dock="Left" Text="Open a past batch to review, edit or copy its rows again."
                          Style="{StaticResource MutedText}" VerticalAlignment="Center" />
               <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Click="OnClearHistory"
+                      IsEnabled="{Binding Busy, Converter={StaticResource EqualsBool}, ConverterParameter=False}"
                       Visibility="{Binding HasHistory, Converter={StaticResource BoolVis}}">
                 <StackPanel Orientation="Horizontal">
                   <app:Glyph Kind="trash" Size="13" Margin="0,0,6,0" />

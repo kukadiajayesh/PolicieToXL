@@ -141,11 +141,22 @@ public partial class MainWindow : Window
     {
         var ok = e.Data.GetDataPresent(DataFormats.FileDrop) && _vm.CanAddFiles;
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        _dragSeq++;
         _vm.Dragging = ok;
         e.Handled = true;
     }
 
-    private void OnDragLeave(object sender, DragEventArgs e) => _vm.Dragging = false;
+    private int _dragSeq;
+
+    private void OnDragLeave(object sender, DragEventArgs e)
+    {
+        // DragLeave also fires when the pointer crosses the card's child elements, immediately
+        // followed by DragOver. Clear on the next dispatcher pass unless a DragOver arrived
+        // first: no flicker inside the card, and Esc / leaving the window still clears it.
+        var seq = _dragSeq;
+        Dispatcher.BeginInvoke(() => { if (seq == _dragSeq) _vm.Dragging = false; },
+            System.Windows.Threading.DispatcherPriority.Input);
+    }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
@@ -269,7 +280,8 @@ public partial class MainWindow : Window
 
     private void OnSettingsConcurrencyCommit(object sender, RoutedEventArgs e)
     {
-        _vm.Services.Concurrency = int.TryParse(SettingsConcurrencyBox.Text, out var n) ? n : 1;
+        // A typo keeps the current value instead of silently dropping to 1.
+        if (int.TryParse(SettingsConcurrencyBox.Text, out var n)) _vm.Services.Concurrency = n;
         SettingsConcurrencyBox.Text = _vm.Services.Concurrency.ToString();
     }
 

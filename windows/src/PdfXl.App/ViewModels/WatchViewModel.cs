@@ -99,7 +99,12 @@ public sealed partial class WatchViewModel : ObservableObject
     {
         Busy = true;
         try { Apply(change(), syncText: true); }
-        catch (Exception e) { _toast(e.Message, "error"); }
+        catch (Exception e)
+        {
+            _toast(e.Message, "error");
+            // Enabled didn't change, so re-raise it: the OneWay toggle would otherwise keep the clicked state.
+            OnPropertyChanged(nameof(Enabled));
+        }
         finally { Busy = false; }
     }
 

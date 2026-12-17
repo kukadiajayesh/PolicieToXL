@@ -24,10 +24,12 @@ public struct InsurancePolicyExtractorApp: App {
                     appState.openPdfPicker()
                 }
                 .keyboardShortcut("o", modifiers: .command)
+                .disabled(appState.geminiState == .noKey)
 
                 Button("Open Folder…") {
                     appState.openFolderPicker()
                 }
+                .disabled(appState.geminiState == .noKey)
                 .keyboardShortcut("o", modifiers: [.command, .shift])
 
                 Divider()

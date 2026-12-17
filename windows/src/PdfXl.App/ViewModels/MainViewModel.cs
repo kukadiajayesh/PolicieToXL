@@ -331,6 +331,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (value is null) return;
         ModelListOpen = false;
+        SettingsModelOpen = false;
         // A different model may well succeed where the last one failed.
         foreach (var it in Queue.Where(i => i.Status == ItemStatus.Error))
         {
@@ -609,7 +610,16 @@ public sealed partial class MainViewModel : ObservableObject
         }
         // Matched by the task captured when the file was queued, so a result landing
         // after "Start new task" still updates the task it belongs to.
-        Services.History.RecordResult(item.TaskId, item.Name, item.Id, result, result is null ? item.Error : null);
+        try
+        {
+            Services.History.RecordResult(item.TaskId, item.Name, item.Id, result, result is null ? item.Error : null);
+        }
+        catch (Exception e)
+        {
+            // Never let a history write fail the whole batch (items would stay stuck on "Reading").
+            Log.Error("history", $"Could not save {item.Name}: {e.Message}");
+            Flash($"Could not save {item.Name} to history: {e.Message}", "error");
+        }
         RefreshHistory();
     }
 
@@ -753,6 +763,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void RestoreTask(HistoryTask task)
     {
+        // Opening a task replaces the queue; doing that mid-batch would drop in-flight results from view.
+        if (Busy) { Flash("Wait for the current batch to finish first.", "error"); return; }
         StartNewTask();
         int i = 0;
         foreach (var hr in task.Rows)
@@ -770,6 +782,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     public void ClearHistory()
     {
+        if (Busy) { Flash("Wait for the current batch to finish first.", "error"); return; }
         Services.History.Clear();
         StartNewTask();
         RefreshHistory();

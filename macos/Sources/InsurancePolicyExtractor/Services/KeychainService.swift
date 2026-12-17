@@ -105,19 +105,24 @@ public final class KeychainService: @unchecked Sendable {
             return true
         }
 
-        deleteKeychain(service: serviceName)
-
         guard let data = cleanKey.data(using: .utf8) else { return false }
-        let query: [CFString: Any] = [
+        let match: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: serviceName,
-            kSecAttrAccount: accountName,
-            kSecValueData: data,
-            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock
+            kSecAttrAccount: accountName
         ]
 
-        let status = SecItemAdd(query as CFDictionary, nil)
-        return status == errSecSuccess
+        // Update in place first, so a failure never leaves the user with no key at all.
+        let updateStatus = SecItemUpdate(match as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if updateStatus == errSecSuccess { return true }
+        // Not found, or an item we can't update (e.g. created by a differently signed build):
+        // replace it. Only now is the old key removed.
+        deleteKeychain(service: serviceName)
+
+        var add = match
+        add[kSecValueData] = data
+        add[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
     public func deleteApiKey() {
